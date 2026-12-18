@@ -285,3 +285,31 @@ footer { text-align: center; color: var(--muted); padding: 2rem 1rem; border-top
 
 /* ---------- partner filament tag ---------- */
 .partner-tag { color: #b78bff; }
+
+/* ---------- tracking page (sketch redesign) ---------- */
+.hero-status { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; font-size: 1.05rem; font-weight: 600; }
+.big-badge {
+  width: 52px; height: 52px; border-radius: 50%; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 1.5rem; font-weight: 800; color: #fff;
+}
+.big-badge.green { background: var(--good); }
+.big-badge.red { background: var(--bad); }
+.big-badge.orange { background: var(--accent-2); color: #14100c; }
+.hero-status.green { color: var(--good); }
+.hero-status.red { color: var(--bad); }
+.hero-status.orange { color: var(--accent-2); }
+.inside-item { padding: .15rem 0; font-weight: 600; }
+.track-tickets { margin-top: .8rem; }
+.ticket-mini { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .8rem; margin-bottom: .5rem; font-size: .9rem; }
+.thread { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
+.thread .chat-msg { font-size: .88rem; }
+
+/* ---------- chat ticket form ---------- */
+.chat-ticket { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .6rem; }
+.chat-ticket input, .chat-ticket textarea { margin-top: 0; font-size: .85rem; }
+
+/* ---------- badges (track tickets) ---------- */
+.badge { padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 700; text-transform: capitalize; }
+.badge.open { background: rgba(255,160,43,.15); color: var(--accent-2); }
+.badge.closed { background: rgba(139,149,161,.2); color: var(--muted); }

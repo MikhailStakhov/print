@@ -64,21 +64,22 @@ export const TREES = {
       text: "Check the tracking link on your tracking page first — Tracked 48 & InPost are tracked. Past the estimated arrival date? WhatsApp us with your reference and we'll chase, resend or refund. Formal non-delivery claims: 10 days after dispatch (Royal Mail) / 7 days (InPost).",
       options: [
         { label: "🔎 Open my tracking", action: "track" },
-        { label: "Talk to a human", action: "human" },
+        { label: "📎 Raise a non-delivery claim", action: "claim" },
         { label: "Topics", next: "start" },
       ],
     },
     damaged: {
-      text: "Sorry about that! Send a photo + your order reference on WhatsApp — we'll reprint or refund, no arguments.",
+      text: "Sorry about that! For damaged items <strong>photos are essential</strong> — we claim the cost back from Royal Mail/InPost, and they won't pay out without proof. 📸<br><br>Open a ticket below with photos of the item <em>and the packaging</em>, and we'll reprint or refund.",
       options: [
-        { label: "Talk to a human", action: "human" },
+        { label: "📎 Open a claim ticket", action: "ticket_damaged" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Topics", next: "start" },
       ],
     },
     return: {
       text: "Custom prints can only be returned if faulty. Message us with photos and your reference and we'll sort it out.",
       options: [
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Topics", next: "start" },
       ],
     },
@@ -86,14 +87,14 @@ export const TREES = {
       text: "Any order that hasn't been printed yet can be cancelled — message us ASAP with your reference and we'll refund the transfer.",
       options: [
         { label: "🔎 Open my tracking", action: "track" },
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Topics", next: "start" },
       ],
     },
     other: {
       text: "For anything else, WhatsApp or email us — a human replies, usually same day.",
       options: [
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Topics", next: "start" },
       ],
     },
@@ -137,14 +138,14 @@ export const TREES = {
       text: "Thanks! I can only chase orders you've placed. Check your tracking page first — reference + the email you ordered with.",
       options: [
         { label: "🔎 Open my tracking", action: "track" },
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Back", next: "start" },
       ],
     },
     other: {
       text: "WhatsApp or email us — a human will reply.",
       options: [
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Back", next: "start" },
       ],
     },
@@ -180,7 +181,7 @@ export const TREES = {
     other: {
       text: "Message us on WhatsApp — a human will reply.",
       options: [
-        { label: "Talk to a human", action: "human" },
+        { label: "Open a support ticket", action: "ticket" },
         { label: "Back", next: "start" },
       ],
     },
@@ -227,7 +228,7 @@ export const EXTRA_NODES = {
     text: "It looks like you haven't ordered yet (at least not on this device) — I can only chase orders once one exists. After ordering you'll have an MST- reference to track with.",
     options: [
       { label: "How ordering works", next: "how" },
-      { label: "Talk to a human", action: "human" },
+      { label: "Open a support ticket", action: "ticket" },
       { label: "Topics", next: "start" },
     ],
   },

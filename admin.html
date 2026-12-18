@@ -74,6 +74,7 @@
       <button class="ctab" data-tab="filaments">🧵 Filaments</button>
       <button class="ctab" data-tab="shipping">🚚 Shipping</button>
       <button class="ctab" data-tab="partners">🤝 Partners</button>
+      <button class="ctab" data-tab="tickets">🎫 Tickets</button>
       <button class="ctab" data-tab="settings">⚙ Settings</button>
     </div>
 
@@ -130,6 +131,15 @@
       <button class="btn btn-ghost" id="addPartnerBtn">+ Add partner</button>
       <button class="btn btn-primary" id="savePartnersBtn">Save partners</button>
       <span id="partnerSaveNote" class="muted"></span>
+    </div>
+
+    <!-- TICKETS -->
+    <div id="tab-tickets" class="hidden">
+      <div class="toolbar">
+        <strong id="ticketCount"></strong>
+        <button class="btn btn-ghost" id="refreshTicketsBtn">⟳ Refresh</button>
+      </div>
+      <div id="ticketList"></div>
     </div>
 
     <!-- SETTINGS -->
@@ -264,7 +274,7 @@ $('logoutBtn').addEventListener('click', () => {
 document.querySelectorAll('[data-tab]').forEach((b) =>
   b.addEventListener('click', () => {
     document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('active', x === b));
-    ['orders', 'filaments', 'shipping', 'partners', 'settings'].forEach((t) =>
+    ['orders', 'filaments', 'shipping', 'partners', 'tickets', 'settings'].forEach((t) =>
       $(`tab-${t}`).classList.toggle('hidden', t !== b.dataset.tab));
   }));
 
@@ -273,6 +283,7 @@ function openPanel() {
   $('panel').classList.remove('hidden');
   loadOrders();
   loadConfig();
+  loadTickets();
 }
 
 /* ============ rates banner ============ */
@@ -626,6 +637,60 @@ $('saveShipBtn').addEventListener('click', async () => {
   $('shipSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
   if (r.ok) { checkRates($('ratesEff').value.trim()); setTimeout(() => $('shipSaveNote').textContent = '', 3000); }
 });
+
+/* ============ support tickets ============ */
+let allTickets = [];
+
+async function loadTickets() {
+  try {
+    allTickets = await (await fetch(`${API}/api/admin/tickets`, { headers: headers() })).json();
+    renderTickets();
+  } catch { /* not open yet */ }
+}
+
+function renderTickets() {
+  const open = allTickets.filter((t) => t.status === 'open');
+  $('ticketCount').textContent = `${allTickets.length} ticket(s) · ${open.length} open`;
+  $('ticketList').innerHTML = allTickets.map((t) => {
+    const msgs = t.messages.map((m) =>
+      `<div style="margin:.3rem 0"><b style="color:${m.from === 'staff' ? '#3ecf6f' : '#ffa02b'}">${m.from === 'staff' ? 'You' : t.email.split('@')[0]}:</b> ${m.text}</div>`).join('');
+    const photos = (t.photo_files || []).map((f) =>
+      `<a href="${API}/api/admin/ticket/${t.id}/photo/${encodeURIComponent(f)}?auth=${encodeURIComponent(auth.token)}" target="_blank" class="btn btn-ghost" style="padding:.2rem .6rem;margin:.2rem .3rem 0 0">📸 ${f}</a>`).join('');
+    return `
+    <div class="order-card" data-tid="${t.id}">
+      <div class="order-head">
+        <strong>${t.id}</strong>
+        <span class="badge ${t.status}">${t.status}</span>
+        <span class="badge printing">${t.topic}</span>
+        ${t.ref ? `<span class="muted">order ${t.ref}</span>` : ''}
+        <span class="muted">${t.email}</span>
+      </div>
+      <div class="order-body">${msgs}${photos ? `<div style="margin-top:.4rem">${photos}</div>` : ''}</div>
+      <div class="order-admin-row">
+        <label style="flex:1">Reply
+          <input data-treply="${t.id}" placeholder="Reply to customer (emails them)…">
+        </label>
+        <button class="btn btn-primary" data-tsend="${t.id}">Send</button>
+        ${t.status === 'open' ? `<button class="btn btn-ghost" data-tclose="${t.id}">Close</button>` : ''}
+      </div>
+    </div>`;
+  }).join('') || '<p class="muted">No tickets yet — customers open them via the chat.</p>';
+
+  $('ticketList').querySelectorAll('[data-tsend]').forEach((b) =>
+    b.addEventListener('click', () => ticketAction(b.dataset.tsend, { message: document.querySelector(`[data-treply="${b.dataset.tsend}"]`).value })));
+  $('ticketList').querySelectorAll('[data-tclose]').forEach((b) =>
+    b.addEventListener('click', () => ticketAction(b.dataset.tclose, { message: 'Ticket closed.', close: true })));
+}
+
+async function ticketAction(tid, body) {
+  const r = await fetch(`${API}/api/admin/ticket/${tid}/reply`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(body),
+  });
+  if (!r.ok) alert((await r.json()).detail || 'Failed');
+  await loadTickets();
+}
+
+$('refreshTicketsBtn')?.addEventListener('click', loadTickets);
 
 /* ============ referral partners ============ */
 function renderPartners() {

@@ -238,6 +238,12 @@ function sizePreview(container) { if (state.geo) showPreview(container, state.ge
 function recolorPreview(color) { previews.forEach((p) => p.setColor(color)); }
 
 /* ============ filament step ============ */
+function swatchBg(f) {
+  if (Array.isArray(f.colors) && f.colors.length > 1)
+    return `linear-gradient(135deg, ${f.colors.join(',')})`;
+  return f.color;
+}
+
 function unitPrice(fil, q) {
   const p = state.config.pricing;
   return Math.max(p.min_charge, (q.grams / 1000) * fil.price_per_kg * p.margin);
@@ -252,7 +258,7 @@ function renderFilaments() {
     const partner = f.seller && f.seller !== mine;
     return `<label class="fil-option">
       <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''}>
-      <span class="dot" style="background:${f.color}"></span>
+      <span class="dot" style="background:${swatchBg(f)}"></span>
       <span class="fil-name">${f.name}
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
       </span>
@@ -262,7 +268,7 @@ function renderFilaments() {
   $('filamentList').querySelectorAll('input[name=filament]').forEach((r) =>
     r.addEventListener('change', () => {
       state.filament = state.config.filaments.find((f) => f.id === r.value);
-      recolorPreview(state.filament.color);
+      recolorPreview(state.filament.colors?.[0] || state.filament.color);
     }));
 }
 
@@ -670,11 +676,28 @@ function selectLocker(l) {
 let chatNodes = null, chatNode = 'start';
 const myOrders = () => JSON.parse(localStorage.getItem('mstools_orders') || '[]'); // [{ref, email}]
 
-function openChat() {
+async function openChat() {
   chatNodes = allNodes(state.step === 'checkout' ? 'checkout' : (state.step === 'filament' || state.step === 'model') ? 'items' : 'general');
   chatNode = 'start';
   $('chatBody').innerHTML = '';
   renderChatNode();
+  // surface staff replies on open tickets
+  const mine = JSON.parse(localStorage.getItem('mstools_tickets') || '[]');
+  for (const t of mine.slice(-3)) {
+    try {
+      const r = await fetch(`${API}/api/support/ticket/${t.id}?email=${encodeURIComponent(t.email)}`);
+      if (!r.ok) continue;
+      const j = await r.json();
+      const staff = j.messages.filter(m => m.from === 'staff');
+      const lastStaff = staff[staff.length - 1];
+      if (lastStaff && (!t.seen || t.seen < lastStaff.at)) {
+        chatAdd(`📬 <strong>Reply on ticket ${j.id}</strong> (${j.status}):<br>${lastStaff.text}`);
+        chatOpts([{ label: 'Reply to ticket', action: 'ticket' }]);
+        t.seen = lastStaff.at;
+        localStorage.setItem('mstools_tickets', JSON.stringify(mine));
+      }
+    } catch {}
+  }
 }
 
 function chatAdd(html, cls = 'bot') {
@@ -726,8 +749,89 @@ function runChatAction(opt) {
       <a class="btn btn-ghost" target="_blank" rel="noopener" href="${waLink(state.config.whatsapp_number, 'Hi, I need help — (sent from the website chat)')}">💬 Open WhatsApp</a>`);
     return;
   }
+  if (opt.action === 'ticket' || opt.action === 'ticket_damaged') {
+    openTicketForm(opt.action === 'ticket_damaged' ? 'damaged' : 'general');
+    return;
+  }
+  if (opt.action === 'claim') { claimFlow(); return; }
   if (opt.next) { chatNode = opt.next; renderChatNode(); return; }
   if (opt.text) chatAdd(opt.text);
+}
+
+/* ---- support ticket form, rendered inside the chat ---- */
+let chatTopic = 'general';
+
+function openTicketForm(topic = 'general') {
+  chatTopic = topic;
+  const knownEmail = auth?.email || myOrders()[0]?.email || '';
+  const knownRef = myOrders()[0]?.ref || '';
+  const body = $('chatBody');
+  body.insertAdjacentHTML('beforeend', `
+    <div class="chat-msg bot">${topic === 'damaged'
+      ? 'Claim ticket — <strong>attach photos of the item AND the packaging</strong>. Couriers require proof before they pay out, so without photos we can\'t claim.'
+      : 'Open a support ticket — we reply by email and right here in this chat.'}</div>
+    <div class="chat-ticket" id="ticketForm">
+      <input type="text" id="tkRef" placeholder="Order ref (optional, e.g. ${knownRef || 'MST-XXXXXX'})" value="${knownRef}">
+      ${knownEmail ? '' : '<input type="email" id="tkEmail" placeholder="Your email">'}
+      <textarea id="tkMsg" rows="3" placeholder="${topic === 'damaged' ? 'What arrived damaged?' : 'How can we help?'}"></textarea>
+      ${topic === 'damaged' ? '<input type="file" id="tkPhoto" accept="image/*" multiple>' : ''}
+      <div style="display:flex;gap:.4rem">
+        <button class="btn btn-primary" id="tkSubmit">Send ticket</button>
+        ${knownEmail ? `<span class="muted" style="align-self:center">as ${knownEmail}</span>` : ''}
+      </div>
+    </div>`);
+  body.scrollTop = body.scrollHeight;
+  $('tkSubmit').addEventListener('click', submitTicket);
+}
+
+async function submitTicket() {
+  const email = $('tkEmail') ? $('tkEmail').value.trim() : (auth?.email || myOrders()[0]?.email || '');
+  const message = $('tkMsg').value.trim();
+  const ref = $('tkRef').value.trim();
+  if (!email.includes('@')) { $('tkMsg').placeholder = 'Email required!'; $('tkMsg').before(document.createTextNode('Add your email first — ')); return; }
+  if (!message) return alert('Write a short description first.');
+  const fd = new FormData();
+  fd.append('email', email);
+  fd.append('message', message);
+  fd.append('topic', chatTopic || 'general');
+  if (ref) fd.append('ref', ref);
+  const photo = $('tkPhoto');
+  if (photo?.files) [...photo.files].forEach((f, i) => fd.append(`photo${i}`, f));
+  $('tkSubmit').disabled = true;
+  try {
+    const r = await fetch(`${API}/api/support/ticket`, { method: 'POST', body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'Failed');
+    $('ticketForm').remove();
+    chatAdd(`✅ Ticket <strong>${j.id}</strong> opened${j.photos?.length ? ` with ${j.photos.length} photo(s)` : ''}. ` +
+      `We'll reply by email to <b>${email}</b> and in this chat — reopen the chat any time to see our reply.`);
+    const mine = JSON.parse(localStorage.getItem('mstools_tickets') || '[]');
+    mine.push({ id: j.id, email });
+    localStorage.setItem('mstools_tickets', JSON.stringify(mine));
+  } catch (e) {
+    alert('Could not open ticket: ' + e.message);
+  }
+}
+
+async function claimFlow() {
+  const mine = myOrders();
+  if (!mine.length) {
+    chatAdd("You'll need your order reference (from your confirmation email) to raise a claim — then use the button on the tracking page.");
+    chatOpts([{ label: '🔎 Open tracking', action: 'track' }, { label: 'Topics', next: 'start' }]);
+    return;
+  }
+  const last = mine[mine.length - 1];
+  const r = await fetch(`${API}/api/support/claim`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: last.ref, email: last.email }),
+  });
+  const j = await r.json();
+  if (r.ok) {
+    chatAdd(`📕 Claim raised on <b>${last.ref}</b>. We're giving the courier a little more time, then we act on it — you'll see the claim state on the tracking page.`);
+  } else {
+    chatAdd(`⚠ ${j.detail || 'Could not raise the claim'} — try the tracking page, or open a ticket.`);
+    chatOpts([{ label: '🔎 Open tracking', action: 'track' }, { label: 'Topics', next: 'start' }]);
+  }
 }
 
 function chatFreeText(text) {
@@ -771,19 +875,59 @@ async function doTrack() {
       `<span class="tstep ${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}">${s}</span>`).join('<span class="tarrow">›</span>');
     const tr = j.tracking || {};
     const dispatched = j.status === 'dispatched';
+    const delivered = j.status === 'delivered';
+    const untracked = j.delivery === 'rm_large_letter';
+    const itemsList = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
+
+    // sketch-style hero status: countdown / claim state
+    let hero = '';
+    if (j.tracking?.claim_raised) {
+      hero = `<div class="hero-status red"><span class="big-badge red">1</span>
+        <div>You've raised a claim for non-delivery.<br>We're giving your courier some more time.</div></div>`;
+    } else if (delivered) {
+      hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
+        <div>Delivered — enjoy your print!</div></div>`;
+    } else if (dispatched && tr.days_until_arrival != null) {
+      hero = tr.days_until_arrival >= 0
+        ? `<div class="hero-status green"><span class="big-badge green">${tr.days_until_arrival}</span>
+           <div>${tr.days_until_arrival === 1 ? 'One day' : tr.days_until_arrival + ' days'} until your order is meant to be arriving.</div></div>`
+        : `<div class="hero-status red"><span class="big-badge red">!</span>
+           <div>This order is past its estimated arrival. If it still hasn't shown up, raise a claim below.</div></div>`;
+    } else if (j.status === 'pending_verification') {
+      hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
+        <div>Awaiting verification — we'll confirm or cancel it shortly.</div></div>`;
+    }
+
+    // claim button: dispatched + claim window passed, not yet raised/delivered
+    const claimDue = dispatched && !tr.claim_raised && !delivered &&
+      (tr.claim_after_ts ? Date.now() / 1000 >= tr.claim_after_ts : false);
+
     out.innerHTML = `
-      <div class="order-ok">
-        <strong>${j.reference}</strong>
+      <div class="order-ok track-card">
+        ${hero}
         <div class="timeline">${steps}</div>
-        ${items ? `<p>${items}</p>` : ''}
+        ${untracked && dispatched ? '<p class="muted">📮 This item was sent via untracked post (Large Letter), so no tracking number exists.</p>' : ''}
+        ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
+          ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
+        <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
+        <div class="inside-list">${itemsList}</div>
         <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${j.delivery} · Payment: ${j.payment}</p>
         ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
-        ${dispatched && tr.estimated_arrival ? `
-          <p>📦 Tracking: <code>${tr.tracking_code || '—'}</code>
-            ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>
-          <p>Estimated arrival: <strong>${tr.estimated_arrival}</strong><br>
-          <small class="muted">If it hasn't arrived, you can raise a non-delivery issue after ${tr.raise_issue_after}.</small></p>` : ''}
+        ${dispatched && tr.estimated_arrival && !delivered ? `
+          <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
+          ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
+        ${claimDue ? `<button class="btn btn-ghost" id="raiseClaimBtn">📕 Raise a non-delivery claim</button><span id="claimNote" class="muted"></span>` : ''}
+        <div id="trackTickets" class="track-tickets"></div>
       </div>`;
+    loadTrackTickets(j.reference, $('trackEmail').value.trim());
+    $('raiseClaimBtn')?.addEventListener('click', async () => {
+      const r = await fetch(`${API}/api/support/claim`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: j.reference, email }),
+      });
+      if (r.ok) doTrack();
+      else $('claimNote').textContent = (await r.json()).detail || 'failed';
+    });
   } catch (e) {
     out.innerHTML = `<div class="error-box">⚠ ${e.message}</div>`;
   }
@@ -1003,6 +1147,55 @@ function updateUserPill() {
     $('userName').textContent = 'User001';
     $('rewardsPill').textContent = 'Sign in for rewards';
   }
+}
+
+/* ---- tickets on the tracking page ---- */
+async function loadTrackTickets(ref, email) {
+  const box = $('trackTickets');
+  if (!box) return;
+  const mine = JSON.parse(localStorage.getItem('mstools_tickets') || '[]');
+  const emails = new Set([email.toLowerCase(), ...mine.map((t) => t.email.toLowerCase())]);
+  let tickets = [];
+  try {
+    tickets = (await (await fetch(`${API}/api/support/mine?email=${encodeURIComponent([...emails][0] || email)}`)).json());
+  } catch { return; }
+  if (!tickets.length) {
+    box.innerHTML = `<p class="muted">Need help with this order? Open the chat (bottom-right) — tickets land here too.</p>`;
+    return;
+  }
+  box.innerHTML = `<h4 style="margin:.8rem 0 .2rem">Support tickets</h4>` + tickets.map((t) => `
+    <div class="ticket-mini" data-tid="${t.id}">
+      <strong>${t.id}</strong> · ${t.topic} · <span class="badge ${t.status}">${t.status}</span>
+      ${t.last ? `<div class="muted">Last: ${t.last.from === 'staff' ? '👤 we said: ' : 'you said: '}${t.last.text.slice(0, 80)}</div>` : ''}
+      <button class="btn btn-ghost" data-open="${t.id}">Open thread</button>
+    </div>`).join('');
+  box.querySelectorAll('[data-open]').forEach((b) =>
+    b.addEventListener('click', () => openTicketThread(b.dataset.open, email)));
+}
+
+async function openTicketThread(tid, email) {
+  try {
+    const t = await (await fetch(`${API}/api/support/ticket/${tid}?email=${encodeURIComponent(email)}`)).json();
+    const box = $('trackTickets');
+    const msgs = t.messages.map((m) =>
+      `<div class="chat-msg ${m.from === 'staff' ? 'bot' : 'you'}">${m.text}</div>`).join('');
+    box.innerHTML = `
+      <h4 style="margin:.8rem 0 .2rem">Ticket ${t.id} <span class="badge ${t.status}">${t.status}</span></h4>
+      <div class="thread">${msgs}</div>
+      ${t.photos?.length ? `<p class="muted">📎 ${t.photos.length} photo(s) attached</p>` : ''}
+      <textarea id="tkReply" rows="2" placeholder="Reply…"></textarea>
+      <button class="btn btn-primary" id="tkReplyBtn">Send</button>
+      <span class="muted" id="tkReplyNote"></span>`;
+    $('tkReplyBtn').addEventListener('click', async () => {
+      const r = await fetch(`${API}/api/support/ticket/${tid}/message`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, message: $('tkReply').value }),
+      });
+      $('tkReplyNote').textContent = r.ok ? '✔ sent' : '⚠ failed';
+      if (r.ok) openTicketThread(tid, email);
+    });
+    box.scrollIntoView({ behavior: 'smooth' });
+  } catch { /* ignore */ }
 }
 
 // exposed for automated tests / console debugging
