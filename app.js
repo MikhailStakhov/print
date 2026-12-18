@@ -156,6 +156,10 @@ async function handleFile(file) {
     const geo = new STLLoader().parse(buf);
     geo.computeVertexNormals();
     geo.center();
+    // rest the model ON the grid (center() straddles the origin)
+    geo.computeBoundingBox();
+    const bbSize = geo.boundingBox.getSize(new THREE.Vector3());
+    geo.translate(0, bbSize.y / 2, 0);
     state.geo = geo;
     showPreview($('previewBox'), geo);
   } catch (e) { console.error(e); }
@@ -201,16 +205,21 @@ function showPreview(container, geo, color) {
     roughness: 0.55, metalness: 0.1,
   }));
   scene.add(mesh);
-  const bs = new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).length() || 10;
-  cam.position.set(bs, bs * 0.8, bs);
-  cam.lookAt(0, 0, 0);
+  // frame the whole model with margin, looking slightly down at it
+  const bb = new THREE.Box3().setFromObject(mesh);
+  const bSize = bb.getSize(new THREE.Vector3());
+  const maxDim = Math.max(bSize.x, bSize.y, bSize.z) || 10;
+  const dist = (maxDim / 2) / Math.tan((cam.fov * Math.PI) / 360) * 1.5;
+  cam.position.set(dist * 0.7, dist * 0.55, dist * 0.7);
+  cam.lookAt(0, bSize.y / 2, 0);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 1.2));
   const dl = new THREE.DirectionalLight(0xffffff, 1.5);
-  dl.position.set(bs, bs * 2, bs);
+  dl.position.set(maxDim, maxDim * 2, maxDim);
   scene.add(dl);
-  scene.add(new THREE.GridHelper(bs * 2, 10, 0x2a323d, 0x1e2530));
+  scene.add(new THREE.GridHelper(maxDim * 2, 10, 0x2a323d, 0x1e2530));
   const controls = new OrbitControls(cam, ren.domElement);
   controls.enableDamping = true;
+  controls.target.set(0, bSize.y / 2, 0);
   (function loop() {
     requestAnimationFrame(loop);
     controls.update();
