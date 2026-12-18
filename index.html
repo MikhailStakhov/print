@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MS Tools — Custom 3D Printing</title>
+<meta name="description" content="Upload your model, get an instant price, and order custom 3D prints. Local collection and UK delivery.">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+               "chatbot": "./chatbot.js" } }
+</script>
+</head>
+<body>
+
+<!-- ============ TOP BAR ============ -->
+<header>
+  <div class="topbar">
+    <a class="logo" href="#top">MS<span>Tools</span></a>
+    <div class="top-right">
+      <a class="track-link" href="#track" data-goto="track">Track order</a>
+      <span class="cart-pill" id="cartPill" role="button" tabindex="0">CART £0.00</span>
+      <span class="user-pill" id="userPill" role="button" tabindex="0">
+        <span class="avatar">U</span><span><b id="userName">User001</b><br><small id="rewardsPill">Sign in for rewards</small></span>
+      </span>
+    </div>
+  </div>
+  <div class="ship-banner" id="shipBanner"></div>
+  <nav class="steps" id="stepNav">
+    <button class="step" data-step="model">MODEL SELECTION</button>
+    <button class="step" data-step="filament" disabled>FILAMENT SELECTION</button>
+    <button class="step" data-step="checkout" disabled>CHECKOUT</button>
+  </nav>
+</header>
+
+<main id="top" class="wizard-main">
+  <div class="wizard-pages">
+
+    <!-- ============ STEP 1: MODEL ============ -->
+    <section class="page" id="page-model">
+      <h2>Upload your model</h2>
+      <div class="model-grid">
+        <div>
+          <div id="dropZone" class="dropzone" tabindex="0">
+            <p><strong>Drop an STL file here</strong> or click to browse</p>
+            <p class="muted">Max 80 MB · mesh is checked automatically</p>
+            <input type="file" id="fileInput" accept=".stl" hidden>
+          </div>
+          <div class="source-icons">
+            <span class="muted">No model? Grab one from</span>
+            <a href="https://makerworld.com" target="_blank" rel="noopener">▣ MakerWorld</a>
+            <a href="https://www.printables.com" target="_blank" rel="noopener">▣ Printables</a>
+          </div>
+          <div id="meshError" class="error-box hidden"></div>
+        </div>
+        <div id="previewBox" class="preview-box empty">
+          <span class="muted preview-hint">model being showcased<br>in different colours</span>
+        </div>
+      </div>
+
+      <div id="modelPanel" class="panel hidden">
+        <h3 id="modelName"></h3>
+        <ul id="modelStats" class="stats"></ul>
+        <button class="btn btn-primary" id="toFilamentBtn">Choose filament ›</button>
+      </div>
+    </section>
+
+    <!-- ============ STEP 2: FILAMENT ============ -->
+    <section class="page hidden" id="page-filament">
+      <h2>Filament selection</h2>
+      <div class="filament-grid">
+        <div id="filamentList"></div>
+        <div class="preview-box" id="previewBox2"></div>
+      </div>
+      <div class="filament-actions">
+        <button class="btn btn-ghost" data-goto="model">‹ Back</button>
+        <button class="btn btn-primary" id="addToCartBtn">Add to cart</button>
+      </div>
+    </section>
+
+    <!-- ============ STEP 3: CHECKOUT ============ -->
+    <section class="page hidden" id="page-checkout">
+      <h2>Checkout</h2>
+      <div class="checkout-grid">
+        <div>
+          <div class="checkout-tabs">
+            <button class="ctab active" data-tab="shipping">Locker/Doorstep</button>
+            <button class="ctab" data-tab="custom">Custom Solutions</button>
+          </div>
+
+          <div class="panel" id="tab-shipping">
+            <div id="deliveryList"></div>
+            <div id="lockerBox" class="hidden">
+              <button class="btn btn-ghost" id="openLockerPicker">Choose a locker…</button>
+              <span id="lockerLabel" class="muted"></span>
+            </div>
+            <p class="cash-note muted">Cash &amp; local collection are on the <strong>Custom Solutions</strong> tab —
+              they're for known customers only.</p>
+          </div>
+
+          <div class="panel hidden" id="tab-custom">
+            <div id="customList"></div>
+            <div id="gateBox" class="hidden">
+              <h3>Verification required</h3>
+              <p class="muted">Custom solutions are for known customers. Verify with your work email,
+                or get a code from us on WhatsApp.</p>
+              <label>Your work email
+                <input type="email" id="gateEmail" placeholder="you@work-domain.co.uk">
+              </label>
+              <p class="muted">— or —</p>
+              <label>Access code (asked on WhatsApp)
+                <input type="text" id="gateCode" placeholder="e.g. AB12-CD34">
+              </label>
+              <button class="btn btn-ghost" id="verifyBtn">Verify</button>
+              <span id="gateStatus" class="muted"></span>
+              <div><a id="whatsappLink" class="btn btn-ghost" href="#" target="_blank" rel="noopener">💬 Message us for a code</a></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h3>Payment</h3>
+            <div id="paymentList"></div>
+            <label id="referralBox" class="hidden">Referral / partner code
+              <input type="text" id="referralInput" placeholder="e.g. FRIEND10 or a partner code">
+            </label>
+            <div id="addressBox" class="hidden">
+              <h3 style="margin:.6rem 0 .4rem">Delivery address</h3>
+              <div class="quote-grid">
+                <label>Address line 1 <input type="text" id="addr1"></label>
+                <label>Address line 2 <input type="text" id="addr2" placeholder="optional"></label>
+                <label>City <input type="text" id="addrCity"></label>
+                <label>Postcode <input type="text" id="addrPostcode"></label>
+              </div>
+              <p id="sellerNote" class="muted hidden"></p>
+            </div>
+            <div class="quote-grid" style="margin-top:.8rem">
+              <label>Name <input type="text" id="custName" required></label>
+              <label>Email <input type="email" id="custEmail" required></label>
+              <label>Phone <input type="tel" id="custPhone"></label>
+            </div>
+            <button class="btn btn-primary btn-lg" id="placeOrderBtn">PAY</button>
+            <div id="orderResult" class="hidden"></div>
+          </div>
+        </div>
+
+        <!-- checkout-side cart summary -->
+        <aside class="cart-side">
+          <h3>Cart Total</h3>
+          <div id="checkoutCartItems" class="cart-items"></div>
+          <div class="cart-totals">
+            <div class="row"><span>Items</span><span id="sumItems">£0.00</span></div>
+            <div class="row"><span>Shipping</span><span id="sumShip" class="muted">TBC</span></div>
+            <div class="row" id="discRow" hidden><span>Discount</span><span id="sumDisc">−£0.00</span></div>
+            <div class="row grand"><span>Total</span><span id="sumTotal">£0.00</span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============ STEP 4: TRACK ============ -->
+    <section class="page hidden" id="page-track">
+      <h2>Track your order</h2>
+      <div class="panel" style="max-width:560px">
+        <label>Order reference <input type="text" id="trackRef" placeholder="MST-XXXXXX"></label>
+        <label>Email used when ordering <input type="email" id="trackEmail" placeholder="you@example.com"></label>
+        <button class="btn btn-primary" id="trackBtn">Track</button>
+        <div id="trackResult" class="hidden"></div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ============ DISCOUNTS / GALLERY / CONTACT ============ -->
+  <section id="discounts" class="section">
+    <h2>Discounts</h2>
+    <div class="cards" id="discountCards"></div>
+  </section>
+
+  <section id="gallery" class="section">
+    <h2>Filaments &amp; featured prints</h2>
+    <div class="cards" id="galleryCards"></div>
+  </section>
+
+  <section id="contact" class="section">
+    <h2>Contact</h2>
+    <div class="cards">
+      <div class="card"><h3>📱 WhatsApp</h3><p><a id="contactWhatsapp" href="#">Message us</a></p></div>
+      <div class="card"><h3>✉️ Email</h3><p><a href="mailto:hello@mstools.me">hello@mstools.me</a></p></div>
+      <div class="card"><h3>📦 Track an order</h3><p><a href="#track" data-goto="track">Track my order</a> — reference + email needed</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>© 2026 MS Tools · print.mstools.me</p>
+</footer>
+
+<!-- ============ CART POPOVER (opened from header CART) ============ -->
+<div id="cartModal" class="modal hidden">
+  <div class="modal-inner cart-inner">
+    <div class="modal-head">
+      <h3>Your cart</h3>
+      <button class="modal-close" id="closeCart">&times;</button>
+    </div>
+    <div id="cartItems" class="cart-items"></div>
+    <div class="cart-totals">
+      <div class="row"><span>Items</span><span id="popItems">£0.00</span></div>
+      <div class="row"><span>Shipping</span><span id="popShip" class="muted">TBC (at checkout)</span></div>
+      <div class="row grand"><span>Items total</span><span id="popTotal">£0.00</span></div>
+    </div>
+    <button class="btn btn-primary" id="goCheckoutBtn" disabled>Checkout ›</button>
+  </div>
+</div>
+
+<!-- ============ ACCOUNT MODAL ============ -->
+<div id="accountModal" class="modal hidden">
+  <div class="modal-inner cart-inner">
+    <div class="modal-head">
+      <h3 id="accountTitle">Account</h3>
+      <button class="modal-close" id="closeAccount">&times;</button>
+    </div>
+
+    <!-- signed out -->
+    <div id="authForms">
+      <div class="checkout-tabs">
+        <button class="ctab active" data-authtab="login">Log in</button>
+        <button class="ctab" data-authtab="signup">Sign up</button>
+      </div>
+      <label>Name <input type="text" id="authName" placeholder="shown on your account"></label>
+      <label>Email <input type="email" id="authEmail"></label>
+      <label>Password <input type="password" id="authPass" placeholder="6+ characters"></label>
+      <button class="btn btn-primary" id="authSubmitBtn">Log in</button>
+      <div id="authError" class="error-box hidden"></div>
+      <p class="muted">Accounts are for paying customers — track your orders and collect
+        Rewards Points (1 point per gram printed).</p>
+    </div>
+
+    <!-- signed in -->
+    <div id="accountView" class="hidden">
+      <p><strong id="accName"></strong> <span class="muted" id="accEmail"></span></p>
+      <div class="panel" style="margin:.8rem 0">
+        <h3 style="margin:0">⭐ Rewards</h3>
+        <div class="row grand" style="display:flex;justify-content:space-between">
+          <span>Points</span><span id="accPoints" style="color:var(--accent-2);font-weight:800">0g</span>
+        </div>
+        <small class="muted">1 point per gram printed — spend with us for perks.</small>
+      </div>
+      <h4 style="margin:.4rem 0">Your orders</h4>
+      <div id="accOrders"></div>
+      <button class="btn btn-ghost" id="logoutBtn">Log out</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ LOCKER PICKER MODAL ============ -->
+<div id="lockerModal" class="modal hidden">
+  <div class="modal-inner">
+    <div class="modal-head">
+      <h3>Choose an InPost locker</h3>
+      <button class="modal-close" id="closeLocker">&times;</button>
+    </div>
+    <div class="locker-loc-row">
+      <input type="text" id="postcodeInput" placeholder="Postcode (e.g. OX1 1PB)">
+      <button class="btn btn-ghost" id="useLocationBtn">📍 Use my location</button>
+    </div>
+    <input type="search" id="lockerSearch" placeholder="Or search by name…">
+    <div id="lockerList" class="locker-list"></div>
+    <div id="lockerMap" class="locker-map"></div>
+  </div>
+</div>
+
+<!-- ============ CHATBOT ============ -->
+<button id="chatLauncher" aria-label="Help chat">💬</button>
+<div id="chatPanel" class="hidden">
+  <div class="chat-head">
+    <span>Help</span>
+    <div>
+      <button class="chat-restart" id="chatRestart" title="Start over">⟲</button>
+      <button class="modal-close" id="closeChat">&times;</button>
+    </div>
+  </div>
+  <div id="chatBody" class="chat-body"></div>
+  <div class="chat-input-row">
+    <input type="text" id="chatInput" placeholder="Type a question…">
+    <button class="btn btn-ghost" id="chatSend">Send</button>
+  </div>
+  <div class="chat-foot muted">Decision-tree help · message us any time on WhatsApp</div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

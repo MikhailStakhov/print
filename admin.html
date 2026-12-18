@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>MS Tools — Admin Panel</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .admin-wrap { max-width: 980px; margin: 0 auto; padding: 1.5rem 1.2rem; }
+  .order-card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: .9rem; }
+  .order-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .badge { padding: .15rem .6rem; border-radius: 999px; font-size: .78rem; font-weight: 700; text-transform: capitalize; }
+  .badge.received { background: rgba(139,149,161,.2); color: var(--muted); }
+  .badge.paid { background: rgba(62,207,111,.15); color: var(--good); }
+  .badge.printing { background: rgba(255,160,43,.15); color: var(--accent-2); }
+  .badge.dispatched { background: rgba(138,43,226,.2); color: #b78bff; }
+  .badge.delivered { background: rgba(62,207,111,.3); color: var(--good); }
+  .badge.cancelled { background: rgba(229,83,75,.2); color: var(--bad); }
+  .badge.pending_verification { background: rgba(255,160,43,.25); color: var(--accent-2); }
+  .order-body { margin: .6rem 0; font-size: .9rem; color: var(--muted); }
+  .order-body b { color: var(--text); }
+  .order-admin-row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: flex-end; border-top: 1px solid var(--border); padding-top: .7rem; }
+  .order-admin-row label { margin: 0; font-size: .8rem; }
+  .order-admin-row select, .order-admin-row input { width: auto; min-width: 150px; margin-top: .2rem; }
+  .toolbar { display: flex; gap: .6rem; align-items: center; margin: 0 0 1rem; flex-wrap: wrap; }
+  .toolbar input { width: auto; }
+  .tabs { display: flex; gap: .4rem; margin-bottom: 1.2rem; }
+  .edit-row { display: grid; grid-template-columns: 60px 1fr 110px 90px 70px auto; gap: .5rem; align-items: center; padding: .5rem 0; border-bottom: 1px solid var(--border); }
+  .edit-row input { margin-top: 0; }
+  .swatch { width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+  .file-links a { display: inline-block; margin-right: .8rem; }
+  .switch { display: flex; align-items: center; gap: .4rem; font-size: .85rem; }
+  .rates-input { display: flex; gap: .8rem; align-items: flex-end; margin: 1rem 0; flex-wrap: wrap; }
+  .rates-input label { margin: 0; }
+  .rates-input input { width: 120px; margin-top: .2rem; }
+</style>
+</head>
+<body>
+<main class="admin-wrap">
+  <h2>MS Tools — Admin</h2>
+
+  <!-- ============ sign in ============ -->
+  <div class="panel" id="loginPanel" style="max-width:420px">
+    <p class="muted">Sign in with your MS Tools account — admin access is granted by email
+      (<code>admins</code> in <code>config.yaml</code>) and requires 2FA.</p>
+    <label>Email <input type="email" id="email"></label>
+    <label>Password <input type="password" id="pass"></label>
+    <div id="totpBox" class="hidden">
+      <label>2FA code (6 digits from your authenticator)
+        <input type="text" id="totp" inputmode="numeric" maxlength="6" placeholder="123456">
+      </label>
+    </div>
+    <button class="btn btn-primary" id="loginBtn">Sign in</button>
+    <div id="loginError" class="error-box hidden"></div>
+    <div id="enrolBox" class="hidden" style="margin-top:.8rem">
+      <h3>🔐 Set up 2FA (required for admins)</h3>
+      <p class="muted">Scan this with Google Authenticator / Authy, or paste the key manually, then enter a code.</p>
+      <div id="qrBox" style="background:#fff;border-radius:8px;padding:8px;width:180px;margin:.5rem 0"></div>
+      <p style="word-break:break-all"><code id="totpSecret" class="muted"></code></p>
+      <label>Code from app
+        <input type="text" id="enrolCode" inputmode="numeric" maxlength="6" placeholder="123456">
+      </label>
+      <button class="btn btn-primary" id="enrolBtn">Verify &amp; enable</button>
+    </div>
+  </div>
+
+  <!-- ============ panel ============ -->
+  <div id="panel" class="hidden">
+    <div id="ratesBanner" class="hidden" style="background:rgba(229,83,75,.15);border:1px solid var(--bad);border-radius:10px;padding:.7rem 1rem;margin-bottom:1rem"></div>
+
+    <div class="tabs">
+      <button class="ctab active" data-tab="orders">📦 Orders</button>
+      <button class="ctab" data-tab="filaments">🧵 Filaments</button>
+      <button class="ctab" data-tab="shipping">🚚 Shipping</button>
+      <button class="ctab" data-tab="partners">🤝 Partners</button>
+      <button class="ctab" data-tab="settings">⚙ Settings</button>
+    </div>
+
+    <!-- ORDERS -->
+    <div id="tab-orders">
+      <div class="toolbar">
+        <strong id="countLabel"></strong>
+        <input type="search" id="filter" placeholder="Filter by ref / name / email / status…">
+        <button class="btn btn-ghost" id="refreshBtn">⟳ Refresh</button>
+        <button class="btn btn-ghost" id="logoutBtn">Log out</button>
+      </div>
+      <div id="orders"></div>
+    </div>
+
+    <!-- FILAMENTS -->
+    <div id="tab-filaments" class="hidden">
+      <p class="muted">Changes go live immediately (saved to <code>config.yaml</code>). Tick = shown to customers.</p>
+      <div class="edit-row" style="color:var(--muted);font-size:.8rem">
+        <span>Colour</span><span>Name</span><span>£/kg</span><span>Live</span><span></span><span></span>
+      </div>
+      <div id="filamentRows"></div>
+      <button class="btn btn-ghost" id="addFilamentBtn">+ Add filament</button>
+      <button class="btn btn-primary" id="saveFilamentsBtn">Save filaments</button>
+      <span id="filSaveNote" class="muted"></span>
+    </div>
+
+    <!-- SHIPPING -->
+    <div id="tab-shipping" class="hidden">
+      <p class="muted">Untick a method to opt out — it disappears from checkout instantly. Prices include the free-shipping override.</p>
+      <div class="panel">
+        <strong>Free shipping thresholds</strong>
+        <div class="rates-input">
+          <label>Small items (£) <input type="number" step="0.5" id="thSmall"></label>
+          <label>Medium items (£) <input type="number" step="0.5" id="thMedium"></label>
+          <label>Rates last checked (YYYY-MM) <input type="text" id="ratesEff" placeholder="2026-04"></label>
+        </div>
+      </div>
+      <div class="edit-row" style="color:var(--muted);font-size:.8rem">
+        <span></span><span>Method</span><span>Small £</span><span>Medium £</span><span>Live</span><span></span>
+      </div>
+      <div id="shipRows"></div>
+      <button class="btn btn-primary" id="saveShipBtn">Save shipping</button>
+      <span id="shipSaveNote" class="muted"></span>
+    </div>
+    <!-- PARTNERS -->
+    <div id="tab-partners" class="hidden">
+      <p class="muted">Referral partners earn <strong>10%</strong> on local+cash, <strong>5%</strong> on local collection
+        (bank) and <strong>2.5%</strong> on shipped orders placed with their code. Their customer gets half off on
+        local orders, and a partner with phone + work email can handle collections for their customers.</p>
+      <div class="edit-row" style="color:var(--muted);font-size:.8rem;grid-template-columns:1fr 1fr 1fr 1fr auto">
+        <span>Name</span><span>Code</span><span>Phone</span><span>Work email</span><span></span>
+      </div>
+      <div id="partnerRows"></div>
+      <button class="btn btn-ghost" id="addPartnerBtn">+ Add partner</button>
+      <button class="btn btn-primary" id="savePartnersBtn">Save partners</button>
+      <span id="partnerSaveNote" class="muted"></span>
+    </div>
+
+    <!-- SETTINGS -->
+    <div id="tab-settings" class="hidden">
+      <div class="panel">
+        <h3>🏪 Shop</h3>
+        <div class="quote-grid">
+          <label>WhatsApp number <input id="setWhatsapp"></label>
+          <label>Bank details <input id="setBank"></label>
+          <label>Discord webhook <input id="setDiscord"></label>
+          <label>Trusted email domains (comma-separated) <input id="setDomains"></label>
+          <label>Access codes (comma-separated) <input id="setCodes"></label>
+        </div>
+        <h3>✉️ Email notifications (SMTP)</h3>
+        <div class="quote-grid">
+          <label>Host <input id="smtpHost"></label>
+          <label>Port <input type="number" id="smtpPort"></label>
+          <label>User <input id="smtpUser"></label>
+          <label>Password <input type="password" id="smtpPass"></label>
+          <label>From <input id="smtpFrom"></label>
+          <label>To <input id="smtpTo"></label>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>💰 Pricing engine</h3>
+        <div class="quote-grid">
+          <label>Minimum charge (£) <input type="number" step="0.5" id="pMin"></label>
+          <label>Margin × <input type="number" step="0.1" id="pMargin"></label>
+          <label>Infill fraction <input type="number" step="0.05" id="pInfill"></label>
+          <label>Density g/cm³ <input type="number" step="0.01" id="pDensity"></label>
+          <label>Print rate cm³/h <input type="number" step="0.5" id="pRate"></label>
+          <label>Packing weight fraction <input type="number" step="0.05" id="pPack"></label>
+          <label>Small max size (mm) <input type="number" id="scDim"></label>
+          <label>Small max weight (g) <input type="number" id="scGrams"></label>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>🏷 Sellers</h3>
+        <div id="sellerRows"></div>
+        <button class="btn btn-ghost" id="addSellerBtn">+ Add seller</button>
+      </div>
+      <div class="panel">
+        <h3>Discount cards shown on the site</h3>
+        <div id="discountRows"></div>
+        <button class="btn btn-ghost" id="addDiscountBtn">+ Add discount</button>
+      </div>
+      <button class="btn btn-primary btn-lg" id="saveSettingsBtn">Save settings</button>
+      <span id="setSaveNote" class="muted"></span>
+    </div>
+  </div>
+</main>
+
+<script>
+const API = window.API_BASE || 'http://localhost:8000';
+const $ = (id) => document.getElementById(id);
+let auth = JSON.parse(sessionStorage.getItem('admin_auth') || 'null');
+let shopConfig = null;
+
+const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` });
+
+/* ============ sign in (password → 2FA) ============ */
+let pendingLogin = null;
+$('loginBtn').addEventListener('click', async () => {
+  $('loginError').classList.add('hidden');
+  const body = { email: $('email').value.trim(), password: $('pass').value };
+  if (pendingLogin) body.totp = $('totp').value.trim();
+  try {
+    const r = await fetch(`${API}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const j = await r.json();
+    if (j["2fa_required"]) {
+      pendingLogin = true;
+      $('totpBox').classList.remove('hidden');
+      $('loginError').textContent = 'Enter your 2FA code.';
+      $('loginError').classList.remove('hidden');
+      return;
+    }
+    if (!r.ok) throw new Error(j.detail || 'Login failed');
+    if (!j.is_admin) throw new Error('This account is not an admin.');
+    auth = j;
+    sessionStorage.setItem('admin_auth', JSON.stringify(auth));
+    if (!j.totp_enabled) { showEnrolment(j); return; }
+    openPanel();
+  } catch (e) {
+    $('loginError').textContent = e.message;
+    $('loginError').classList.remove('hidden');
+  }
+});
+
+/* ============ first-time 2FA enrolment (required for admins) ============ */
+async function showEnrolment(j) {
+  auth = j;
+  $('loginError').classList.add('hidden');
+  $('enrolBox').classList.remove('hidden');
+  try {
+    const qr = await fetch(`${API}/api/auth/2fa/qr`, { headers: { Authorization: `Bearer ${auth.token}` } });
+    $('qrBox').innerHTML = await qr.text();
+    const setup = await (await fetch(`${API}/api/auth/2fa/setup`, {
+      method: 'POST', headers: { Authorization: `Bearer ${auth.token}` },
+    })).json();
+    $('totpSecret').textContent = setup.secret;
+  } catch (e) {
+    $('qrBox').textContent = 'QR unavailable — use the key below.';
+  }
+}
+$('enrolBtn').addEventListener('click', async () => {
+  const r = await fetch(`${API}/api/auth/2fa/enable`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
+    body: JSON.stringify({ code: $('enrolCode').value.trim() }),
+  });
+  const j = await r.json();
+  if (!r.ok) {
+    $('loginError').textContent = j.detail || 'Verification failed';
+    $('loginError').classList.remove('hidden');
+    return;
+  }
+  openPanel();
+});
+$('logoutBtn').addEventListener('click', () => {
+  sessionStorage.removeItem('admin_auth');
+  location.reload();
+});
+
+/* ============ tabs ============ */
+document.querySelectorAll('[data-tab]').forEach((b) =>
+  b.addEventListener('click', () => {
+    document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('active', x === b));
+    ['orders', 'filaments', 'shipping', 'partners', 'settings'].forEach((t) =>
+      $(`tab-${t}`).classList.toggle('hidden', t !== b.dataset.tab));
+  }));
+
+function openPanel() {
+  $('loginPanel').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+  loadOrders();
+  loadConfig();
+}
+
+/* ============ rates banner ============ */
+function checkRates(eff) {
+  if (!eff) return;
+  const [y, m] = eff.split('-').map(Number);
+  const monthsOld = (new Date().getFullYear() - y) * 12 + (new Date().getMonth() + 1 - m);
+  if (monthsOld >= 12) {
+    $('ratesBanner').innerHTML = `⚠ <strong>Carrier rates last updated ${eff} — ${monthsOld} months ago.</strong>
+      Royal Mail reprices every April (no API exists). Update prices in the Shipping tab, set the
+      "Rates last checked" date, and save.`;
+    $('ratesBanner').classList.remove('hidden');
+  } else $('ratesBanner').classList.add('hidden');
+}
+
+/* ============ orders ============ */
+let allOrders = [];
+const fmtDate = (ts) => new Date(ts * 1000).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+async function loadOrders() {
+  const r = await fetch(`${API}/api/admin/orders`, { headers: headers() });
+  if (r.status === 403) {
+    // not yet 2FA-enrolled (or stale session) — show enrolment instead of a reload loop
+    $('panel').classList.add('hidden');
+    $('loginPanel').classList.remove('hidden');
+    $('loginError').textContent = 'Enable 2FA to open the admin panel.';
+    $('loginError').classList.remove('hidden');
+    showEnrolment(auth);
+    return;
+  }
+  allOrders = await r.json();
+  renderOrders();
+}
+
+function renderOrders() {
+  const q = $('filter').value.trim().toLowerCase();
+  const list = allOrders.filter((o) => !q ||
+    `${o.reference} ${o.customer.name} ${o.customer.email} ${o.status} ${o.delivery_method}`.toLowerCase().includes(q));
+  // find orders heading to the same postal address (combine-parcel candidates)
+  const addrKey = (o) => {
+    const a = o.delivery?.address;
+    return a ? `${(a.line1 || '').toLowerCase().trim()}|${(a.postcode || '').toLowerCase().replace(/\s+/g, '')}` : null;
+  };
+  const byAddr = {};
+  allOrders.forEach((o) => {
+    const k = addrKey(o);
+    if (k && !['delivered', 'cancelled'].includes(o.status)) (byAddr[k] = byAddr[k] || []).push(o.reference);
+  });
+  $('countLabel').textContent = `${list.length} order${list.length === 1 ? '' : 's'}`;
+  $('orders').innerHTML = list.map((o) => {
+    const items = o.items.map((i) => `${i.model} × ${i.qty} (${i.filamentId}, ${i.grams}g)`).join('<br>');
+    const g = o.gate || {};
+    const flag = o.status === 'pending_verification' || g.pending;
+    const k = addrKey(o);
+    const others = k ? (byAddr[k] || []).filter((r) => r !== o.reference) : [];
+    const sellers = [...new Set((o.items || []).map((i) => i.filamentId))];
+    const split = o.payment_split || [];
+    return `
+    <div class="order-card" data-ref="${o.reference}">
+      <div class="order-head">
+        <strong>${o.reference}</strong>
+        <span class="badge ${o.status}">${o.status}${flag && o.status !== 'pending_verification' ? ' ⚠ gate' : ''}</span>
+        <span class="muted">${fmtDate(o.placed_at)}</span>
+        <span><b>£${(o.totals.total ?? 0).toFixed(2)}</b> <span class="muted">(${o.payment})</span></span>
+      </div>
+      <div class="order-body">
+        <b>${o.customer.name}</b> &lt;${o.customer.email}&gt; ${o.customer.phone || ''}<br>
+        ${items}<br>
+        Delivery: ${o.delivery_method}${o.locker ? ` → ${o.locker.name}` : ''} · ${o.size_class}
+        ${o.delivery?.address ? `<br>📍 ${o.delivery.address.line1}${o.delivery.address.line2 ? ', ' + o.delivery.address.line2 : ''}, ${o.delivery.address.city} ${o.delivery.address.postcode}` : ''}
+        ${o.sellers && o.sellers.length > 1 ? `<br>🏷 Sellers: ${o.sellers.join(' + ')} — partner items ship separately unless combined` : ''}
+        ${split.length > 1 ? `<br>💳 Payment split: ${split.map((p) => `${p.seller} £${p.amount.toFixed(2)}`).join(' + ')} (pay each seller their subtotal)` : ''}
+        ${others.length ? `<br>🔗 <strong style="color:var(--accent-2)">Same address as ${others.join(', ')} — consider one combined parcel</strong>` : ''}
+        ${o.tracking?.tracking_code ? ` · 📦 ${o.tracking.tracking_code}` : ''}
+        ${o.tracking?.estimated_arrival ? ` · ETA ${o.tracking.estimated_arrival}` : ''}
+        ${g.email ? ` · gate: ${g.email}` : ''}
+      </div>
+      <div class="order-body file-links" data-files="${o.reference}">Model files: loading…</div>
+      <div class="order-admin-row">
+        <label>Status
+          <select data-status="${o.reference}">
+            ${['received','paid','printing','dispatched','delivered','cancelled'].map((s) =>
+              `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </label>
+        <label>Tracking code
+          <input data-code="${o.reference}" value="${o.tracking?.tracking_code || ''}" placeholder="e.g. II902451839GB">
+        </label>
+        <button class="btn btn-primary" data-save="${o.reference}">Save</button>
+        <span class="muted" id="saved-${o.reference}"></span>
+      </div>
+    </div>`;
+  }).join('') || '<p class="muted">No orders match.</p>';
+
+  $('orders').querySelectorAll('[data-save]').forEach((b) =>
+    b.addEventListener('click', () => saveOrder(b.dataset.save)));
+  $('orders').querySelectorAll('[data-files]').forEach((el) => loadFiles(el));
+}
+
+async function loadFiles(el) {
+  const ref = el.dataset.files;
+  try {
+    const r = await fetch(`${API}/api/admin/order/${ref}/files`, { headers: headers() });
+    const files = await r.json();
+    if (!Array.isArray(files) || !files.length) {
+      el.innerHTML = 'Model files: <span style="color:var(--bad)">⚠ none uploaded</span>';
+      return;
+    }
+    el.innerHTML = 'Model files: ' + files.map((f) =>
+      `<a href="${API}/api/admin/order/${ref}/file/${encodeURIComponent(f.name)}?auth=${encodeURIComponent(auth.token)}" download>⬇ ${f.name} (${(f.size / 1024).toFixed(0)} kB)</a>`).join('');
+  } catch {
+    el.textContent = 'Model files: error';
+  }
+}
+
+async function saveOrder(ref) {
+  const status = document.querySelector(`[data-status="${ref}"]`).value;
+  const code = document.querySelector(`[data-code="${ref}"]`).value.trim();
+  const body = {};
+  const current = allOrders.find((o) => o.reference === ref);
+  if (status !== current.status) body.status = status;
+  if (code !== (current.tracking?.tracking_code || '')) body.tracking_code = code;
+  if (!Object.keys(body).length) return;
+  const r = await fetch(`${API}/api/admin/order/${ref}`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  const note = $(`saved-${ref}`);
+  if (!r.ok) { note.textContent = `⚠ ${j.detail || 'failed'}`; return; }
+  note.textContent = '✔ saved';
+  await loadOrders();
+}
+
+/* ============ shop config: filaments + shipping ============ */
+async function loadConfig() {
+  const r = await fetch(`${API}/api/admin/config`, { headers: headers() });
+  if (r.ok) shopConfig = await r.json();
+  else shopConfig = await (await fetch(`${API}/api/config`)).json();
+  shopConfig.referral_partners = shopConfig.referral_partners || [];
+  renderFilaments();
+  renderShipping();
+  renderPartners();
+  renderSettings();
+}
+
+/* ============ settings tab ============ */
+function setV(id, v) { $(id).value = v ?? ''; }
+function getV(id) { return $(id).value.trim(); }
+
+function renderSettings() {
+  const s = shopConfig.shop || {};
+  setV('setWhatsapp', s.whatsapp_number);
+  setV('setBank', s.bank_details);
+  setV('setDiscord', s.discord_webhook);
+  setV('setDomains', (s.trusted_domains || []).join(', '));
+  setV('setCodes', (s.access_codes || []).join(', '));
+  const m = shopConfig.smtp || {};
+  setV('smtpHost', m.host); setV('smtpPort', m.port); setV('smtpUser', m.user);
+  setV('smtpPass', m.password); setV('smtpFrom', m['from']); setV('smtpTo', m.to);
+  const p = shopConfig.pricing || {};
+  setV('pMin', p.min_charge); setV('pMargin', p.margin); setV('pInfill', p.infill_fraction);
+  setV('pDensity', p.density_g_cm3); setV('pRate', p.print_rate_cm3_per_hour);
+  setV('pPack', p.packing_weight_fraction);
+  const sc = shopConfig.shipping?.size_class || {};
+  setV('scDim', sc.max_dim_mm); setV('scGrams', sc.max_grams);
+  renderSellers();
+  renderDiscounts();
+}
+
+function renderSellers() {
+  const ss = shopConfig.sellers || {};
+  $('sellerRows').innerHTML = Object.entries(ss).map(([name, s]) => `
+    <div class="edit-row" style="grid-template-columns:1fr 110px 90px 1fr auto">
+      <input data-seller="${name}" data-k="name" value="${name}" title="seller name">
+      <input type="number" step="0.5" data-seller="${name}" data-k="free_min" value="${s.free_min ?? ''}" placeholder="global">
+      <label class="switch"><input type="checkbox" data-seller="${name}" data-k="allow_cash" ${s.allow_cash ? 'checked' : ''}> cash</label>
+      <input data-seller="${name}" data-k="bank_details" value="${s.bank_details || ''}" placeholder="bank details">
+      <button class="btn btn-ghost" data-sellerdel="${name}">✕</button>
+    </div>`).join('');
+  $('sellerRows').querySelectorAll('[data-seller]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const old = inp.dataset.seller, k = inp.dataset.k, s = ss[old];
+      if (!s) return;
+      let v = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
+      if (k === 'free_min') v = v === '' ? null : +v;
+      if (k === 'name' && v && v !== old) { delete ss[old]; ss[v] = s; renderSellers(); return; }
+      s[k] = v;
+    }));
+  $('sellerRows').querySelectorAll('[data-sellerdel]').forEach((b) =>
+    b.addEventListener('click', () => {
+      delete ss[b.dataset.sellerdel];
+      renderSellers();
+    }));
+}
+
+$('addSellerBtn').addEventListener('click', () => {
+  shopConfig.sellers = shopConfig.sellers || {};
+  const name = 'New Seller ' + (Object.keys(shopConfig.sellers).length + 1);
+  shopConfig.sellers[name] = { free_min: null, allow_cash: false, bank_details: '' };
+  renderSellers();
+});
+
+function renderDiscounts() {
+  $('discountRows').innerHTML = (shopConfig.discounts || []).map((d, i) => `
+    <div class="edit-row" style="grid-template-columns:1fr 2fr 80px auto">
+      <input data-d="title" data-i="${i}" value="${d.title || ''}" placeholder="title">
+      <input data-d="description" data-i="${i}" value="${d.description || ''}" placeholder="description">
+      <input type="number" step="1" data-d="cash_pct" data-i="${i}" value="${d.cash_pct ?? ''}" placeholder="%">
+      <button class="btn btn-ghost" data-ddel="${i}">✕</button>
+    </div>`).join('');
+  $('discountRows').querySelectorAll('[data-d]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const d = shopConfig.discounts[+inp.dataset.i];
+      const k = inp.dataset.d;
+      d[k] = k === 'cash_pct' ? (inp.value === '' ? null : +inp.value) : inp.value;
+    }));
+  $('discountRows').querySelectorAll('[data-ddel]').forEach((b) =>
+    b.addEventListener('click', () => {
+      shopConfig.discounts.splice(+b.dataset.ddel, 1);
+      renderDiscounts();
+    }));
+}
+
+$('addDiscountBtn').addEventListener('click', () => {
+  shopConfig.discounts.push({ title: 'New discount', description: '', cash_pct: null });
+  renderDiscounts();
+});
+
+$('saveSettingsBtn').addEventListener('click', async () => {
+  const body = {
+    shop: {
+      whatsapp_number: getV('setWhatsapp'), bank_details: getV('setBank'),
+      discord_webhook: getV('setDiscord'),
+      trusted_domains: getV('setDomains') ? getV('setDomains').split(',').map((x) => x.trim()) : [],
+      access_codes: getV('setCodes') ? getV('setCodes').split(',').map((x) => x.trim()) : [],
+    },
+    smtp: {
+      host: getV('smtpHost'), port: +getV('smtpPort') || 587, user: getV('smtpUser'),
+      password: getV('smtpPass'), from: getV('smtpFrom'), to: getV('smtpTo'),
+    },
+    pricing: {
+      rates_effective: shopConfig.pricing?.rates_effective || '',
+      min_charge: +getV('pMin'), margin: +getV('pMargin'), infill_fraction: +getV('pInfill'),
+      density_g_cm3: +getV('pDensity'), print_rate_cm3_per_hour: +getV('pRate'),
+      packing_weight_fraction: +getV('pPack'),
+    },
+    sellers: shopConfig.sellers,
+    discounts: shopConfig.discounts,
+  };
+  if (getV('scDim')) body.shipping = {
+    free_thresholds: shopConfig.shipping.free_thresholds,
+    methods: shopConfig.shipping.methods,
+    size_class: { max_dim_mm: +getV('scDim'), max_grams: +getV('scGrams') },
+  };
+  const r = await fetch(`${API}/api/admin/config`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  $('setSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
+  if (r.ok) setTimeout(() => $('setSaveNote').textContent = '', 3000);
+});
+
+function renderFilaments() {
+  $('filamentRows').innerHTML = shopConfig.filaments.map((f, i) => `
+    <div class="edit-row">
+      <input type="color" class="swatch" data-f="color" data-i="${i}" value="${f.color}">
+      <input data-f="name" data-i="${i}" value="${f.name}">
+      <input type="number" step="0.5" data-f="price_per_kg" data-i="${i}" value="${f.price_per_kg}">
+      <label class="switch"><input type="checkbox" data-f="enabled" data-i="${i}" ${f.enabled ? 'checked' : ''}> live</label>
+      <button class="btn btn-ghost" data-del="${i}">✕</button>
+      <span class="muted">${f.id}</span>
+    </div>`).join('');
+  bindFilamentInputs();
+  $('filamentRows').querySelectorAll('[data-del]').forEach((b) =>
+    b.addEventListener('click', () => { shopConfig.filaments.splice(+b.dataset.del, 1); renderFilaments(); }));
+}
+
+function bindFilamentInputs() {
+  $('filamentRows').querySelectorAll('[data-f]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const f = shopConfig.filaments[+inp.dataset.i];
+      const k = inp.dataset.f;
+      f[k] = k === 'enabled' ? inp.checked : k === 'price_per_kg' ? +inp.value : inp.value;
+    }));
+}
+
+$('addFilamentBtn').addEventListener('click', () => {
+  shopConfig.filaments.push({
+    id: 'fil_' + Date.now().toString(36), name: 'New Filament',
+    price_per_kg: 20, color: '#8a2be2', enabled: true,
+  });
+  renderFilaments();
+});
+
+$('saveFilamentsBtn').addEventListener('click', async () => {
+  const r = await fetch(`${API}/api/admin/config`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ filaments: shopConfig.filaments }),
+  });
+  $('filSaveNote').textContent = r.ok ? '✔ saved & live' : '⚠ failed';
+  if (r.ok) setTimeout(() => $('filSaveNote').textContent = '', 3000);
+});
+
+function renderShipping() {
+  $('thSmall').value = shopConfig.shipping.free_thresholds.small;
+  $('thMedium').value = shopConfig.shipping.free_thresholds.medium;
+  $('ratesEff').value = shopConfig.rates_effective || '';
+  $('shipRows').innerHTML = shopConfig.shipping.methods.map((m, i) => `
+    <div class="edit-row">
+      <span class="dot" style="background:${m.dot};width:18px;height:18px"></span>
+      <span>${m.label}${m.gated ? ' <small class="muted">(gated)</small>' : ''}</span>
+      <input type="number" step="0.05" data-s="small" data-i="${i}" value="${m.price.small ?? ''}">
+      <input type="number" step="0.05" data-s="medium" data-i="${i}" value="${m.price.medium ?? ''}" placeholder="n/a">
+      <label class="switch"><input type="checkbox" data-s="enabled" data-i="${i}" ${m.enabled ? 'checked' : ''}> live</label>
+      <span></span>
+    </div>`).join('');
+  $('shipRows').querySelectorAll('[data-s]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const m = shopConfig.shipping.methods[+inp.dataset.i];
+      const k = inp.dataset.s;
+      if (k === 'enabled') m.enabled = inp.checked;
+      else m.price[k] = inp.value === '' ? null : +inp.value;
+    }));
+}
+
+$('saveShipBtn').addEventListener('click', async () => {
+  shopConfig.shipping.free_thresholds = {
+    small: +$('thSmall').value, medium: +$('thMedium').value,
+  };
+  const body = {
+    shipping: shopConfig.shipping,
+    rates_effective: $('ratesEff').value.trim(),
+  };
+  const r = await fetch(`${API}/api/admin/config`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  $('shipSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
+  if (r.ok) { checkRates($('ratesEff').value.trim()); setTimeout(() => $('shipSaveNote').textContent = '', 3000); }
+});
+
+/* ============ referral partners ============ */
+function renderPartners() {
+  const ps = shopConfig.referral_partners || [];
+  $('partnerRows').innerHTML = ps.map((p, i) => `
+    <div class="edit-row" style="grid-template-columns:1fr 1fr 1fr 1fr auto">
+      <input data-p="name" data-i="${i}" value="${p.name}">
+      <input data-p="code" data-i="${i}" value="${p.code}" placeholder="CODE">
+      <input data-p="phone" data-i="${i}" value="${p.phone || ''}">
+      <input data-p="email" data-i="${i}" value="${p.email || ''}" placeholder="work email">
+      <button class="btn btn-ghost" data-pdel="${i}">✕</button>
+    </div>`).join('') || '<p class="muted">No partners yet.</p>';
+  $('partnerRows').querySelectorAll('[data-p]').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      shopConfig.referral_partners[+inp.dataset.i][inp.dataset.p] = inp.value.trim();
+    }));
+  $('partnerRows').querySelectorAll('[data-pdel]').forEach((b) =>
+    b.addEventListener('click', () => {
+      shopConfig.referral_partners.splice(+b.dataset.pdel, 1);
+      renderPartners();
+    }));
+}
+
+$('addPartnerBtn').addEventListener('click', () => {
+  shopConfig.referral_partners = shopConfig.referral_partners || [];
+  shopConfig.referral_partners.push({ code: 'PARTNER' + (shopConfig.referral_partners.length + 1), name: 'New Partner', phone: '', email: '' });
+  renderPartners();
+});
+
+$('savePartnersBtn').addEventListener('click', async () => {
+  const r = await fetch(`${API}/api/admin/config`, {
+    method: 'POST', headers: headers(),
+    body: JSON.stringify({ referral_partners: shopConfig.referral_partners }),
+  });
+  const j = await r.json();
+  $('partnerSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
+  if (r.ok) setTimeout(() => $('partnerSaveNote').textContent = '', 3000);
+});
+
+$('refreshBtn').addEventListener('click', loadOrders);
+$('filter').addEventListener('input', renderOrders);
+if (auth) openPanel();
+</script>
+</body>
+</html>
