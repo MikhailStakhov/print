@@ -152,6 +152,8 @@
           <label>From <input id="smtpFrom"></label>
           <label>To <input id="smtpTo"></label>
         </div>
+        <button class="btn btn-ghost" id="testEmailBtn">✉️ Send test email</button>
+        <span id="testEmailNote" class="muted"></span>
       </div>
       <div class="panel">
         <h3>💰 Pricing engine</h3>
@@ -531,6 +533,19 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   const j = await r.json();
   $('setSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
   if (r.ok) setTimeout(() => $('setSaveNote').textContent = '', 3000);
+});
+
+$('testEmailBtn').addEventListener('click', async () => {
+  // save first so the SMTP fields currently on screen are what gets tested
+  $('saveSettingsBtn').click();
+  await new Promise(res => setTimeout(res, 800));
+  const note = $('testEmailNote');
+  note.textContent = 'Sending…';
+  try {
+    const r = await fetch(`${API}/api/admin/test-email`, { method: 'POST', headers: headers() });
+    const j = await r.json();
+    note.textContent = r.ok ? `✔ sent to ${j.sent_to} — check the inbox` : `⚠ ${j.detail}`;
+  } catch (e) { note.textContent = '⚠ ' + e.message; }
 });
 
 function renderFilaments() {
