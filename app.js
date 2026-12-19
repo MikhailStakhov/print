@@ -397,12 +397,12 @@ function cartMath() {
     }
   }
 
-  // discounts: cash base + referral codes + referral partners
+  // discounts: collection discount (any payment when collecting) + referral codes (cash) + partners
   let disc = 0;
-  const cashPct = state.payment === 'cash' ? (c.discounts.find((d) => d.cash_pct)?.cash_pct || 0) : 0;
+  const cashPct = state.shipMethod === 'collection' ? (c.discounts.find((d) => d.cash_pct)?.cash_pct || 0) : 0;
   disc += items * cashPct / 100;
   const ref = c.referrals.find((r) => r.code.toUpperCase() === state.referral.toUpperCase());
-  const refPct = ref && state.payment === 'cash' ? ref.pct : 0;
+  const refPct = ref && state.shipMethod === 'collection' ? ref.pct : 0;
   if (refPct) disc += items * refPct / 100;
   // referral partner: commission by context; their customer sees half off on local orders
   const partnerDef = (c.referral_partners || []).find((p) =>
@@ -551,9 +551,9 @@ function renderPayments() {
   const cashAllowed = state.shipMethod === 'collection'
     && state.cart.every((i) => (sellersCfg[i.seller || 'MS Tools'] || {}).allow_cash === true);
   $('paymentList').innerHTML = [
-    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Anyone · details shown after ordering' },
+    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Anyone · details shown after ordering · collection orders get the collection discount' },
     { id: 'cash', label: 'Cash', desc: cashAllowed
-        ? 'On local collection · discount · referral codes stack'
+        ? 'On local collection · collection discount · referral codes stack'
         : 'Not available — cash is collection-only for sellers who accept it',
       disabled: !cashAllowed },
   ].map((p) => `<label class="opt-row ${p.disabled ? 'disabled' : ''}">
@@ -959,7 +959,7 @@ async function doTrack() {
       <div class="order-ok track-card">
         ${hero}
         <div class="timeline">${steps}</div>
-        ${untracked && dispatched ? '<p class="muted">📮 This item was sent via untracked post (Large Letter), so no tracking number exists.</p>' : ''}
+        ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number, but Royal Mail compensation covers orders up to £20.</p>' : ''}
         ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
           ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
         <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>

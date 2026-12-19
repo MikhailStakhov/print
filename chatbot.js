@@ -16,10 +16,10 @@ export const TREES = {
       ],
     },
     shipping: {
-      text: "We ship with:<br>• <b>Royal Mail Large Letter</b> — £1.55, light orders under £10 only<br>• <b>Royal Mail Tracked 48</b> — £3.75, fully tracked<br>• <b>InPost Locker</b> — £1.99 (small) / £2.59 (medium)<br>• <b>InPost Doorstep</b> — £2.80 / £3.59<br><br>Spend £10+ (small) or £25+ (medium) and delivery is <b>FREE</b>. Cash is collection-only — couriers can't take cash.",
+      text: "We ship with:<br>• <b>Royal Mail Large Letter</b> — £1.55, light orders under £10 only (untracked — RM compensation covers up to £20)<br>• <b>Royal Mail Tracked 48</b> — £3.75, fully tracked<br>• <b>InPost Locker</b> — £1.99 (small) / £2.59 (medium)<br>• <b>InPost Doorstep</b> — £2.80 / £3.59<br><br>Spend £10+ (small) or £25+ (medium) and delivery is <b>FREE</b>. Cash is collection-only — couriers can't take cash.",
       options: [
         { label: "How long does delivery take?", text: "Tracked 48 & InPost aim for ~2 days after dispatch, Large Letter ~3. Your tracking page shows an exact estimated arrival date the moment we dispatch." },
-        { label: "Is delivery tracked?", text: "Large Letter isn't (that's why it's £1.55 and capped at light orders). Everything else is fully tracked." },
+        { label: "Is delivery tracked?", text: "Large Letter isn't tracked, but RM compensation covers it up to £20. Everything else is fully tracked." },
         { label: "Topics", next: "start" },
       ],
     },
@@ -36,7 +36,7 @@ export const TREES = {
       text: "Price = <b>grams used × filament price</b>, minimum £3 per print. It's automatic from your model's volume — the quote shows the grams so nothing is hidden.",
       options: [
         { label: "Why is my model expensive?", text: "Solid, large models use the most material. If it's decorative, we can print at lower infill — mention it when ordering and we'll adjust the quote." },
-        { label: "Discounts?", text: "Cash on collection gets a discount, referral codes stack on top, and £10/£25 spend unlocks free delivery." },
+        { label: "Discounts?", text: "Collecting in person gets you a collection discount (pay cash or bank transfer) — referral codes stack too. £10/£25 spend unlocks free delivery." },
         { label: "Bulk orders (5+ copies)", text: "Message us on WhatsApp with the model — bulk repeats get a manual discount." },
         { label: "Topics", next: "start" },
       ],
@@ -106,7 +106,7 @@ export const TREES = {
       options: [
         { label: "💳 How do I pay?", next: "pay" },
         { label: "🚚 Delivery options explained", next: "delivery" },
-        { label: "🎁 Referral codes & cash discount", next: "referral" },
+        { label: "🎁 Referral codes & collection discount", next: "referral" },
         { label: "🔐 Verification (cash/collection)", next: "verify" },
         { label: "Issues with an order I've made", next: "aftercare", needsOrder: true },
         { label: "Something else", next: "other" },
@@ -124,7 +124,7 @@ export const TREES = {
       ],
     },
     referral: {
-      text: "Cash payers get a built-in discount, and referral codes (like FRIEND10) stack on top. Type yours into the payment section — the total updates instantly.",
+      text: "Collection orders get a built-in discount (pay cash or bank transfer on collection), and referral codes (like FRIEND10) stack on top. Type yours into the payment section — the total updates instantly.",
       options: [{ label: "Back", next: "start" }],
     },
     verify: {
@@ -253,7 +253,7 @@ export const EXTRA_NODES = {
     options: [{ label: "Topics", next: "start" }],
   },
   referral: {
-    text: "Referral codes are for cash payers — type yours into the payment section (e.g. FRIEND10) and the total updates instantly.",
+    text: "Referral codes work on local collection orders — type yours into the payment section (e.g. FRIEND10) and the total updates instantly.",
     options: [{ label: "Topics", next: "start" }],
   },
   shipping: {
@@ -265,7 +265,7 @@ export const EXTRA_NODES = {
     options: [{ label: "Topics", next: "start" }],
   },
   price: {
-    text: "Price = grams × filament price, £3 minimum, automatic from your model. Cash discount + referral codes bring it down further.",
+    text: "Price = grams × filament price, £3 minimum, automatic from your model. Collection discount + referral codes bring it down further.",
     options: [{ label: "Topics", next: "start" }],
   },
   printable: {
