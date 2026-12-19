@@ -539,67 +539,61 @@ function renderDiscounts() {
 }
 
 /* ---- profit calculator ---- */
-$('pcCalcBtn').addEventListener('click', () => {
+$('pcCalcBtn').addEventListener('click', async () => {
   const spool = +$('pcSpool').value, weight = +$('pcWeight').value;
   const power = +$('pcPower').value, elec = +$('pcElec').value;
   const fail = +$('pcFail').value / 100, margin = +$('pcMargin').value / 100;
-  const monthly = +$('pcMonthly').value || 1;
-  if (!spool || !weight) { $('pcResult').innerHTML = '<span class="muted">Spool cost and weight required.</span>'; return; }
+  const rate = +$('pcRate').value || 12;
+  if (!spool || !weight || !rate) { $('pcResult').innerHTML = '<span class="muted">Spool cost, weight and print rate required.</span>'; return; }
 
   const materialPerKg = (spool / weight) * 1000;
-  // ~10h of printing per kg at standard quality (config rate: 6 cm³/h ≈ 1.2h per 100g solid)
-  const hoursPerKg = 1000 / (6 * 1.24);
+  const cm3PerKg = 1000 / 1.24;
+  const hoursPerKg = cm3PerKg / rate;
   const energyPerKg = (power / 1000) * hoursPerKg * elec;
   const failOverheadPerKg = (materialPerKg + energyPerKg) * fail / (1 - fail);
   const breakEven = materialPerKg + energyPerKg + failOverheadPerKg;
   const suggested = breakEven * (1 + margin);
-  const monthlyMat = breakEven * monthly;
 
-  // loss & scam risk per delivery channel, £ per order
+  let fees = {};
+  try {
+    const c = await (await fetch(`${API}/api/config`)).json();
+    c.shipping.methods.forEach((m) => fees[m.id] = m.price);
+  } catch {}
+  const fee = (id, size) => fees[id] && fees[id][size];
+  const postagePaid = +$('pcPostage').value || 0;
   const aov = +$('pcAOV').value || 12;
-  const postage = +$('pcPostage').value || 0;
   const shipRisk = aov * ((+$('pcLost').value / 100) + (+$('pcScam').value / 100));
+  const llRisk = shipRisk * 3;
   const collRisk = aov * (+$('pcCollRisk').value / 100);
-  // item production cost for an average order (approx: half a kg? use AOV / (breakEven*(1+margin)) kg)
-  const kgPerOrder = aov / (breakEven * (1 + margin) || 1);
-  const prodCostPerOrder = breakEven * kgPerOrder;
 
-  const riskRow = (label, risk, ship, note) => `
-    <tr><td style="padding:4px 0;color:#e8ecf1">${label}</td>
-    <td style="text-align:right;color:${risk > aov * 0.02 ? '#e5534b' : '#8b95a1'}">£${risk.toFixed(2)}</td>
-    <td style="text-align:right;color:#8b95a1">${ship.toFixed(2)}</td>
-    <td style="text-align:right;color:#8b95a1">${note}</td></tr>`;
+  const chanRow = (label, feeS, feeM, risk) => {
+    const marginS = feeS - postagePaid, marginM = feeM - postagePaid;
+    const cls = (v) => v >= 0 ? '#e8ecf1' : '#e5534b';
+    return `<tr><td style='padding:4px 0;color:#e8ecf1'>${label}</td>
+      <td style='text-align:right;color:${cls(marginS)}'>£${marginS.toFixed(2)}</td>
+      <td style='text-align:right;color:${cls(marginM)}'>£${marginM.toFixed(2)}</td>
+      <td style='text-align:right;color:#e5534b'>£${risk.toFixed(2)}</td></tr>`;
+  };
 
   $('pcResult').innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:.92rem">
       <tr><td style="padding:4px 0;color:#8b95a1">Material</td><td style="text-align:right;color:#e8ecf1">£${materialPerKg.toFixed(2)}/kg</td></tr>
-      <tr><td style="padding:4px 0;color:#8b95a1">Electricity (${hoursPerKg.toFixed(1)} h/kg @ ${power}W)</td><td style="text-align:right;color:#e8ecf1">£${energyPerKg.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:4px 0;color:#8b95a1">Electricity (${hoursPerKg.toFixed(1)} h/kg @ ${power}W, ${rate} cm³/h)</td><td style="text-align:right;color:#e8ecf1">£${energyPerKg.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:4px 0;color:#8b95a1">Failed-print overhead (${(fail * 100).toFixed(0)}%)</td><td style="text-align:right;color:#e8ecf1">£${failOverheadPerKg.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:8px 0;font-weight:800">Break-even (production)</td><td style="text-align:right;font-weight:800;color:#ffa02b">£${breakEven.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:8px 0;font-weight:800">Suggested sell price (+${(margin * 100).toFixed(0)}%)</td><td style="text-align:right;font-weight:800;color:#3ecf6f">£${suggested.toFixed(2)}/kg</td></tr>
-      <tr><td style="padding:4px 0;color:#8b95a1">Monthly cost @ ${monthly} kg</td><td style="text-align:right;color:#8b95a1">£${monthlyMat.toFixed(2)}</td></tr>
     </table>
-    <h4 style="margin:14px 0 4px">Loss / scam risk per order by channel</h4>
+    <h4 style="margin:14px 0 4px">Shipping margin per order (fee you charge − postage you pay)</h4>
     <table style="width:100%;border-collapse:collapse;font-size:.92rem">
-      <tr style="color:#8b95a1"><td style="text-align:left">Channel</td><td style="text-align:right">Risk £/order</td><td style="text-align:right">Postage £/order</td><td style="text-align:right">Prod. £/order</td></tr>
-      ${riskRow('Shipped (tracked)', shipRisk, postage, prodCostPerOrder.toFixed(2))}
-      ${riskRow('Shipped (untracked LL)', shipRisk * 3, postage, prodCostPerOrder.toFixed(2))}
-      ${riskRow('Local collection', collRisk, 0, prodCostPerOrder.toFixed(2))}
+      <tr style="color:#8b95a1"><td style="text-align:left">Channel</td><td style="text-align:right">Small</td><td style="text-align:right">Medium</td><td style="text-align:right">Risk £/order</td></tr>
+      ${fee('rm_large_letter') ? chanRow('RM Large Letter (untracked)', fee('rm_large_letter').small, null, llRisk) : ''}
+      ${fee('rm_tracked48') ? chanRow('RM Tracked 48', fee('rm_tracked48').small, fee('rm_tracked48').medium, shipRisk) : ''}
+      ${fee('inpost_locker') ? chanRow('InPost Locker', fee('inpost_locker').small, fee('inpost_locker').medium, shipRisk) : ''}
+      ${fee('inpost_doorstep') ? chanRow('InPost Doorstep', fee('inpost_doorstep').small, fee('inpost_doorstep').medium, shipRisk) : ''}
+      ${chanRow('Local collection', 0, 0, collRisk)}
     </table>
-    <p class="muted" style="margin-top:.6rem">
-      Untracked Large Letter carries ~3× the loss exposure — though RM compensation covers up to £20, so keep it
-      under the £10 cap, price it as the risk, or drop it. Photo proof is enforced on damage claims for InPost/RM insurance.</p>
-
-    <h4 style="margin:14px 0 4px">Fair price for an average order (production + margin, per channel)</h4>
-    <table style="width:100%;border-collapse:collapse;font-size:.92rem">
-      <tr style="color:#8b95a1"><td style="text-align:left">Channel</td><td style="text-align:right">Risk £</td><td style="text-align:right">Suggested price £</td></tr>
-      <tr><td style="padding:4px 0;color:#e8ecf1">🚚 Shipped (tracked)</td><td style="text-align:right;color:#8b95a1">£${shipRisk.toFixed(2)}</td><td style="text-align:right;font-weight:800;color:#e8ecf1">£${(prodCostPerOrder + shipRisk).toFixed(2)}</td></tr>
-      <tr><td style="padding:4px 0;color:#e8ecf1">🚶 Collection</td><td style="text-align:right;color:#8b95a1">£${collRisk.toFixed(2)}</td><td style="text-align:right;font-weight:800;color:#3ecf6f">£${(prodCostPerOrder + collRisk).toFixed(2)}</td></tr>
-    </table>
-    <p class="muted" style="margin-top:.6rem">
-      Collection is <b>£${(shipRisk - collRisk).toFixed(2)} cheaper to serve</b> per order (no postage risk, ~no scam exposure)
-      → a collection discount of up to <b style="color:#3ecf6f">${Math.max(0, Math.round((1 - (prodCostPerOrder + collRisk) / Math.max(prodCostPerOrder + shipRisk, 0.01)) * 100))}%</b> is fully justified.
-      Set it in Discounts. Photo proof is enforced on damage claims for InPost/RM insurance.</p>`;
+    <p class="muted" style="margin-top:.6rem">Red shipping margin = you're subsidising postage from the print price — fine on small orders, watch it on heavy/medium ones (or bump the fee in Shipping). Untracked LL: RM compensation covers up to £20 but claims are slower — keep it under the £10 cap. Collection has no postage at all.</p>
+  `;
 });
 
 $('addDiscountBtn').addEventListener('click', () => {
