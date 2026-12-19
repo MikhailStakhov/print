@@ -574,7 +574,7 @@ function renderPayments() {
 const DOORSTEP_METHODS = ['rm_large_letter', 'rm_tracked48', 'inpost_doorstep'];
 
 function updateGate() {
-  const gated = state.shipMethod === 'collection';
+  const gated = state.payment === 'cash' || state.shipMethod === 'collection';
   $('gateBox').classList.toggle('hidden', !gated);
   $('referralBox').classList.remove('hidden');
   const t = cartMath();
@@ -996,8 +996,8 @@ async function placeOrder() {
     return alert('Please fill in your name and email.');
 
   const t = cartMath();
-  const gated = state.shipMethod === 'collection';
-  if (state.shipMethod === 'collection' && !state.gate.verified) {
+  const gated = state.payment === 'cash' || state.shipMethod === 'collection';
+  if (gated && !state.gate.verified) {
     return alert('Custom solutions need verification first:\nuse a trusted work email (@' +
       (state.config.trusted_domains || []).join(', @') + '), a partner email, or an access code from us.\nMessage us on WhatsApp to get one.');
   }

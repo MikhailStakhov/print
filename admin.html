@@ -588,9 +588,18 @@ $('pcCalcBtn').addEventListener('click', () => {
     </table>
     <p class="muted" style="margin-top:.6rem">
       Untracked Large Letter carries ~3× the loss exposure — though RM compensation covers up to £20, so keep it
-      under the £10 cap, price it as the risk, or drop it. Photo proof is enforced on damage claims for InPost/RM insurance. Collection is the safest channel: cash in hand,
-      no courier — the collection discount is usually still cheaper than the shipped-channel risk + postage.
-      If scam claims rise, tighten the gate or require photo proof (already enforced on the claim flow).</p>`;
+      under the £10 cap, price it as the risk, or drop it. Photo proof is enforced on damage claims for InPost/RM insurance.</p>
+
+    <h4 style="margin:14px 0 4px">Fair price for an average order (production + margin, per channel)</h4>
+    <table style="width:100%;border-collapse:collapse;font-size:.92rem">
+      <tr style="color:#8b95a1"><td style="text-align:left">Channel</td><td style="text-align:right">Risk £</td><td style="text-align:right">Suggested price £</td></tr>
+      <tr><td style="padding:4px 0;color:#e8ecf1">🚚 Shipped (tracked)</td><td style="text-align:right;color:#8b95a1">£${shipRisk.toFixed(2)}</td><td style="text-align:right;font-weight:800;color:#e8ecf1">£${(prodCostPerOrder + shipRisk).toFixed(2)}</td></tr>
+      <tr><td style="padding:4px 0;color:#e8ecf1">🚶 Collection</td><td style="text-align:right;color:#8b95a1">£${collRisk.toFixed(2)}</td><td style="text-align:right;font-weight:800;color:#3ecf6f">£${(prodCostPerOrder + collRisk).toFixed(2)}</td></tr>
+    </table>
+    <p class="muted" style="margin-top:.6rem">
+      Collection is <b>£${(shipRisk - collRisk).toFixed(2)} cheaper to serve</b> per order (no postage risk, ~no scam exposure)
+      → a collection discount of up to <b style="color:#3ecf6f">${Math.max(0, Math.round((1 - (prodCostPerOrder + collRisk) / Math.max(prodCostPerOrder + shipRisk, 0.01)) * 100))}%</b> is fully justified.
+      Set it in Discounts. Photo proof is enforced on damage claims for InPost/RM insurance.</p>`;
 });
 
 $('addDiscountBtn').addEventListener('click', () => {
