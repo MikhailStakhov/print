@@ -254,10 +254,14 @@ function effectiveQuote() {
   if (!q) return null;
   const p = state.config.pricing;
   const infill = state.printOpts.infill;
+  // open meshes report ~0 volume — fall back to the bounding-box estimate like the server does
+  const baseVol = (q.volume_cm3 && q.volume_cm3 > 0.01)
+    ? q.volume_cm3
+    : (q.dims_mm?.length === 3 ? (q.dims_mm[0] * q.dims_mm[1] * q.dims_mm[2]) / 1000 : 0);
   const solid = infill + 0.35 * (1 - infill);           // infill + shell share
-  const grams = q.volume_cm3 * p.density_g_cm3 * solid;
+  const grams = baseVol * p.density_g_cm3 * solid;
   const mult = QUALITY_MULT[state.printOpts.quality] || 1;
-  const hours = q.volume_cm3 / p.print_rate_cm3_per_hour * mult + 0.15;
+  const hours = baseVol / p.print_rate_cm3_per_hour * mult + 0.15;
   return { ...q, grams, hours };
 }
 
