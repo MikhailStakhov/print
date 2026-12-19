@@ -276,7 +276,7 @@ function fitsSellerPrinters(sellerName, dims) {
 }
 
 function renderFilaments() {
-  const q = state.quote;
+  const q = effectiveQuote() || state.quote;
   const mine = 'MS Tools';
   const sorted = [...state.config.filaments].sort((a, b) =>
     (a.seller === mine ? 0 : 1) - (b.seller === mine ? 0 : 1));
@@ -319,16 +319,18 @@ function renderFilaments() {
 function addToCart() {
   if (!state.quote || !state.filament) return;
   const f = state.filament;
+  const q = effectiveQuote();
   state.cart.push({
     model: state.fileName,
     filamentId: f.id,
     qty: 1,
-    unit: unitPrice(f, state.quote),
-    grams: state.quote.grams,
-    hours: state.quote.hours,
-    size: state.quote.size_class,
-    dims_mm: state.quote.dims_mm,
+    unit: unitPrice(f, q),
+    grams: q.grams,
+    hours: q.hours,
+    size: q.size_class,
+    dims_mm: q.dims_mm,
     seller: f.seller || 'MS Tools',
+    print_opts: { infill: state.printOpts.infill, quality: state.printOpts.quality },
   });
   qs('#stepNav [data-step=checkout]').disabled = false;
   updateCart();
