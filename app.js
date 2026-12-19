@@ -19,6 +19,7 @@ const state = {
   fileName: null,
   files: {},
   filament: null,
+  printOpts: { infill: 0.20, quality: 'standard' },
   cart: [],           // [{model, filamentId, qty, unit, grams, hours, size, dims_mm}]
   shipMethod: null,
   payment: 'bank_transfer',
