@@ -200,6 +200,14 @@
           <label>Margin (%) <input type="number" id="pcMargin" value="100"></label>
           <label>Kg printed per month (for energy) <input type="number" step="0.5" id="pcMonthly" value="10"></label>
         </div>
+        <h4 style="margin:.8rem 0 .2rem">Loss & scam risk (per 100 orders)</h4>
+        <div class="quote-grid">
+          <label>Shipped: lost/stolen (%) <input type="number" step="0.1" id="pcLost" value="1.5"></label>
+          <label>Shipped: scam claims (%) <input type="number" step="0.1" id="pcScam" value="1"></label>
+          <label>Collection: risk (%) <input type="number" step="0.1" id="pcCollRisk" value="0.2"></label>
+          <label>Average order value (£) <input type="number" step="0.5" id="pcAOV" value="12"></label>
+          <label>Average postage cost you pay (£) <input type="number" step="0.1" id="pcPostage" value="2.2"></label>
+        </div>
         <button class="btn btn-primary" id="pcCalcBtn">Calculate</button>
         <div id="pcResult" style="margin-top:.8rem"></div>
       </div>
@@ -545,18 +553,44 @@ $('pcCalcBtn').addEventListener('click', () => {
   const failOverheadPerKg = (materialPerKg + energyPerKg) * fail / (1 - fail);
   const breakEven = materialPerKg + energyPerKg + failOverheadPerKg;
   const suggested = breakEven * (1 + margin);
-
   const monthlyMat = breakEven * monthly;
+
+  // loss & scam risk per delivery channel, £ per order
+  const aov = +$('pcAOV').value || 12;
+  const postage = +$('pcPostage').value || 0;
+  const shipRisk = aov * ((+$('pcLost').value / 100) + (+$('pcScam').value / 100));
+  const collRisk = aov * (+$('pcCollRisk').value / 100);
+  // item production cost for an average order (approx: half a kg? use AOV / (breakEven*(1+margin)) kg)
+  const kgPerOrder = aov / (breakEven * (1 + margin) || 1);
+  const prodCostPerOrder = breakEven * kgPerOrder;
+
+  const riskRow = (label, risk, ship, note) => `
+    <tr><td style="padding:4px 0;color:#e8ecf1">${label}</td>
+    <td style="text-align:right;color:${risk > aov * 0.02 ? '#e5534b' : '#8b95a1'}">£${risk.toFixed(2)}</td>
+    <td style="text-align:right;color:#8b95a1">${ship.toFixed(2)}</td>
+    <td style="text-align:right;color:#8b95a1">${note}</td></tr>`;
+
   $('pcResult').innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:.92rem">
       <tr><td style="padding:4px 0;color:#8b95a1">Material</td><td style="text-align:right;color:#e8ecf1">£${materialPerKg.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:4px 0;color:#8b95a1">Electricity (${hoursPerKg.toFixed(1)} h/kg @ ${power}W)</td><td style="text-align:right;color:#e8ecf1">£${energyPerKg.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:4px 0;color:#8b95a1">Failed-print overhead (${(fail * 100).toFixed(0)}%)</td><td style="text-align:right;color:#e8ecf1">£${failOverheadPerKg.toFixed(2)}/kg</td></tr>
-      <tr><td style="padding:8px 0;font-weight:800">Break-even</td><td style="text-align:right;font-weight:800;color:#ffa02b">£${breakEven.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:8px 0;font-weight:800">Break-even (production)</td><td style="text-align:right;font-weight:800;color:#ffa02b">£${breakEven.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:8px 0;font-weight:800">Suggested sell price (+${(margin * 100).toFixed(0)}%)</td><td style="text-align:right;font-weight:800;color:#3ecf6f">£${suggested.toFixed(2)}/kg</td></tr>
       <tr><td style="padding:4px 0;color:#8b95a1">Monthly cost @ ${monthly} kg</td><td style="text-align:right;color:#8b95a1">£${monthlyMat.toFixed(2)}</td></tr>
     </table>
-    <p class="muted" style="margin-top:.5rem">Compare against your filament prices above (price ÷ margin = your take). A £22/kg sell price at your shop's 1.6× margin means ~£13.75/kg take — make sure break-even is comfortably below that.</p>`;
+    <h4 style="margin:14px 0 4px">Loss / scam risk per order by channel</h4>
+    <table style="width:100%;border-collapse:collapse;font-size:.92rem">
+      <tr style="color:#8b95a1"><td style="text-align:left">Channel</td><td style="text-align:right">Risk £/order</td><td style="text-align:right">Postage £/order</td><td style="text-align:right">Prod. £/order</td></tr>
+      ${riskRow('Shipped (tracked)', shipRisk, postage, prodCostPerOrder.toFixed(2))}
+      ${riskRow('Shipped (untracked LL)', shipRisk * 3, postage, prodCostPerOrder.toFixed(2))}
+      ${riskRow('Local collection', collRisk, 0, prodCostPerOrder.toFixed(2))}
+    </table>
+    <p class="muted" style="margin-top:.6rem">
+      Untracked Large Letter carries ~3× the loss exposure (nothing to claim against reliably) — either keep it
+      under the £10 cap, price it as the risk, or drop it. Collection is the safest channel: cash in hand,
+      no courier — the 10% cash discount is usually still cheaper than the shipped-channel risk + postage.
+      If scam claims rise, tighten the gate or require photo proof (already enforced on the claim flow).</p>`;
 });
 
 $('addDiscountBtn').addEventListener('click', () => {
