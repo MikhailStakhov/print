@@ -456,12 +456,13 @@ function renderSettings() {
 function renderSellers() {
   const ss = shopConfig.sellers || {};
   $('sellerRows').innerHTML = Object.entries(ss).map(([name, s]) => `
-    <div class="edit-row" style="grid-template-columns:1fr 110px 90px 1fr auto">
+    <div class="edit-row" style="grid-template-columns:1fr 110px 90px 1fr auto;grid-row-gap:.3rem">
       <input data-seller="${name}" data-k="name" value="${name}" title="seller name">
       <input type="number" step="0.5" data-seller="${name}" data-k="free_min" value="${s.free_min ?? ''}" placeholder="global">
       <label class="switch"><input type="checkbox" data-seller="${name}" data-k="allow_cash" ${s.allow_cash ? 'checked' : ''}> cash</label>
       <input data-seller="${name}" data-k="bank_details" value="${s.bank_details || ''}" placeholder="bank details">
       <button class="btn btn-ghost" data-sellerdel="${name}">✕</button>
+      <input data-seller="${name}" data-k="printers" style="grid-column:1/-1" value="${(s.printers || []).map((p) => `${p.name} ${p.x}x${p.y}x${p.z}`).join(', ')}" placeholder="Printers: Name WxDxH mm, comma-separated (e.g. Bambu A1 mini 180x180x180)">
     </div>`).join('');
   $('sellerRows').querySelectorAll('[data-seller]').forEach((inp) =>
     inp.addEventListener('change', () => {
@@ -470,6 +471,13 @@ function renderSellers() {
       let v = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
       if (k === 'free_min') v = v === '' ? null : +v;
       if (k === 'name' && v && v !== old) { delete ss[old]; ss[v] = s; renderSellers(); return; }
+      if (k === 'printers') {
+        s.printers = v.split(',').map((part) => {
+          const m = part.trim().match(/^(.*?)\s+(\d+)x(\d+)x(\d+)$/i);
+          return m ? { name: m[1], x: +m[2], y: +m[3], z: +m[4] } : null;
+        }).filter(Boolean);
+        return;
+      }
       s[k] = v;
     }));
   $('sellerRows').querySelectorAll('[data-sellerdel]').forEach((b) =>

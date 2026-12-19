@@ -248,6 +248,17 @@ function unitPrice(fil, q) {
   const p = state.config.pricing;
   return Math.max(p.min_charge, (q.grams / 1000) * fil.price_per_kg * p.margin);
 }
+function fitsSellerPrinters(sellerName, dims) {
+  const printers = state.config.sellers?.[sellerName]?.printers || [];
+  if (!dims || !printers.length) return { fits: true };
+  const sorted = [...dims].sort((a, b) => b - a);
+  const fit = printers.find((p) => {
+    const pd = [p.x, p.y, p.z].sort((a, b) => b - a);
+    return sorted.every((d, i) => d <= pd[i]);
+  });
+  return { fits: !!fit, printer: fit, biggest: printers.reduce((m, p) => p.x * p.y * p.z > m.x * m.y * m.z ? p : m) };
+}
+
 function renderFilaments() {
   const q = state.quote;
   const mine = 'MS Tools';
@@ -256,13 +267,18 @@ function renderFilaments() {
   $('filamentList').innerHTML = sorted.map((f) => {
     const price = q ? unitPrice(f, q) : null;
     const partner = f.seller && f.seller !== mine;
-    return `<label class="fil-option">
-      <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''}>
+    const fit = q ? fitsSellerPrinters(f.seller || mine, q.dims_mm) : { fits: true };
+    const printerNote = fit.printer ? `<br><small class="muted">🖨 printed on ${fit.printer.name}</small>` : '';
+    const tooBig = !fit.fits
+      ? `<br><small style="color:var(--bad)">✖ too big for ${f.seller || mine}'s printers (largest: ${fit.biggest.x}×${fit.biggest.y}×${fit.biggest.z} mm)</small>` : '';
+    return `<label class="fil-option ${!fit.fits ? 'disabled' : ''}">
+      <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''} ${!fit.fits ? 'disabled' : ''}>
       <span class="dot" style="background:${swatchBg(f)}"></span>
       <span class="fil-name">${f.name}
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
+        ${printerNote}${tooBig}
       </span>
-      <span class="fil-price">${price !== null ? `£${price.toFixed(2)} to print` : '—'}</span>
+      <span class="fil-price">${price !== null && fit.fits ? `£${price.toFixed(2)} to print` : '—'}</span>
     </label>`;
   }).join('');
   $('filamentList').querySelectorAll('input[name=filament]').forEach((r) =>
@@ -270,6 +286,17 @@ function renderFilaments() {
       state.filament = state.config.filaments.find((f) => f.id === r.value);
       recolorPreview(state.filament.colors?.[0] || state.filament.color);
     }));
+  // if the selected filament's printers can't fit the model, jump to the first that can
+  const cur = state.filament;
+  if (q && cur && !fitsSellerPrinters(cur.seller || mine, q.dims_mm).fits) {
+    const firstFit = sorted.find((f) => fitsSellerPrinters(f.seller || mine, q.dims_mm).fits);
+    if (firstFit) {
+      state.filament = firstFit;
+      const radio = qs(`input[name=filament][value="${firstFit.id}"]`);
+      if (radio) radio.checked = true;
+      recolorPreview(firstFit.colors?.[0] || firstFit.color);
+    }
+  }
 }
 
 function addToCart() {
