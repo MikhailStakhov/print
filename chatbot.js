@@ -16,10 +16,10 @@ export const TREES = {
       ],
     },
     shipping: {
-      text: "We ship with:<br>• <b>Royal Mail Large Letter</b> — £1.55, light orders under £10 only (untracked — RM compensation covers up to £20)<br>• <b>Royal Mail Tracked 48</b> — £3.75, fully tracked<br>• <b>InPost Locker</b> — £1.99 (small) / £2.59 (medium)<br>• <b>InPost Doorstep</b> — £2.80 / £3.59<br><br>Spend £10+ (small) or £25+ (medium) and delivery is <b>FREE</b>. Cash is collection-only — couriers can't take cash.",
+      text: "We ship with:<br>• <b>Royal Mail Large Letter</b> — £1.55, light orders under £10 only<br>• <b>Royal Mail Tracked 48</b> — £3.75, fully tracked<br>• <b>InPost Locker</b> — £1.99 (small) / £2.59 (medium)<br>• <b>InPost Doorstep</b> — £2.80 / £3.59<br><br>Spend £10+ (small) or £25+ (medium) and delivery is <b>FREE</b>. Cash is collection-only — couriers can't take cash.",
       options: [
         { label: "How long does delivery take?", text: "Tracked 48 & InPost aim for ~2 days after dispatch, Large Letter ~3. Your tracking page shows an exact estimated arrival date the moment we dispatch." },
-        { label: "Is delivery tracked?", text: "Large Letter isn't tracked, but RM compensation covers it up to £20. Everything else is fully tracked." },
+        { label: "Is delivery tracked?", text: "Large Letter isn't tracked — that's why it's the budget option, capped at light orders. Everything else is fully tracked." },
         { label: "Topics", next: "start" },
       ],
     },

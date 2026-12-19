@@ -574,7 +574,7 @@ function renderPayments() {
 const DOORSTEP_METHODS = ['rm_large_letter', 'rm_tracked48', 'inpost_doorstep'];
 
 function updateGate() {
-  const gated = state.payment === 'cash' || state.shipMethod === 'collection';
+  const gated = state.shipMethod === 'collection';
   $('gateBox').classList.toggle('hidden', !gated);
   $('referralBox').classList.remove('hidden');
   const t = cartMath();
@@ -959,7 +959,7 @@ async function doTrack() {
       <div class="order-ok track-card">
         ${hero}
         <div class="timeline">${steps}</div>
-        ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number, but Royal Mail compensation covers orders up to £20.</p>' : ''}
+        ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number on this service.</p>' : ''}
         ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
           ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
         <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
@@ -996,8 +996,8 @@ async function placeOrder() {
     return alert('Please fill in your name and email.');
 
   const t = cartMath();
-  const gated = state.payment === 'cash' || state.shipMethod === 'collection';
-  if (gated && !state.gate.verified) {
+  const gated = state.shipMethod === 'collection';
+  if (state.shipMethod === 'collection' && !state.gate.verified) {
     return alert('Custom solutions need verification first:\nuse a trusted work email (@' +
       (state.config.trusted_domains || []).join(', @') + '), a partner email, or an access code from us.\nMessage us on WhatsApp to get one.');
   }
