@@ -190,19 +190,20 @@ export const TREES = {
 
 /* free-text intents: scored by keyword hits, best match wins */
 const INTENTS = [
-  { node: "damaged", keywords: ["damaged", "broke", "broken", "crack", "snapped", "smashed", "faulty"] },
-  { node: "not_arrived", keywords: ["lost", "not arrived", "never arrived", "never came", "didn't arrive", "hasn't arrived", "missing", "still waiting", "where is my", "where's my", "late"] },
-  { node: "cancel", keywords: ["cancel", "change my order", "stop my order"] },
+  { node: "damaged", keywords: ["damaged", "broke", "broken", "crack", "snapped", "smashed", "faulty", "snapped in half", "quality issue", "wrong colour", "wrong color"] },
+  { node: "not_arrived", keywords: ["lost", "not arrived", "never arrived", "never came", "didn't arrive", "didn't turn up", "hasn't arrived", "hasn't turned up", "missing", "still waiting", "where is my", "where's my", "wheres my", "late", "how long does delivery take", "delivery time", "when will it arrive", "when will it be delivered"] },
+  { node: "cancel", keywords: ["cancel", "change my order", "stop my order", "swap my order"] },
   { node: "return", keywords: ["return", "money back", "refund", "send it back"] },
-  { node: "track", keywords: ["track", "status", "order update"] },
-  { node: "locker", keywords: ["locker", "inpost", "collect point", "collection point"] },
-  { node: "code", keywords: ["access code", "verify", "verification", "code"] },
-  { node: "pay", keywords: ["pay", "payment", "bank transfer", "cash"] },
-  { node: "referral", keywords: ["referral", "promo", "voucher", "discount code"] },
-  { node: "shipping", keywords: ["shipping", "delivery", "deliver", "postage", "royal mail", "post", "dispatch", "free shipping"] },
-  { node: "filament", keywords: ["filament", "pla", "petg", "material", "colour", "color", "spool"] },
-  { node: "price", keywords: ["price", "cost", "expensive", "cheap", "quote", "how much", "discount"] },
-  { node: "printable", keywords: ["printable", "watertight", "mesh", "stl", "file"] },
+  { node: "track", keywords: ["track", "tracking", "status", "order update", "progress of my order"] },
+  { node: "locker", keywords: ["locker", "inpost", "collect point", "collection point", "parcel locker"] },
+  { node: "code", keywords: ["access code", "verify", "verification", "trusted", "how do i get verified"] },
+  { node: "pay", keywords: ["pay", "payment", "bank transfer", "transfer money", "card"] },
+  { node: "referral", keywords: ["referral", "partner code", "promo", "voucher", "discount code"] },
+  { node: "shipping", keywords: ["shipping", "delivery", "deliver", "postage", "royal mail", "post", "dispatch", "free shipping", "how much is postage", "shipping cost", "courier"] },
+  { node: "filament", keywords: ["filament", "pla", "pla+", "petg", "material", "colour", "color", "spool", "silk", "rainbow", "multi colour", "multicolour", "dual colour"] },
+  { node: "price", keywords: ["price", "cost", "expensive", "cheap", "quote", "how much", "discount", "why so much", "per kg"] },
+  { node: "printable", keywords: ["printable", "watertight", "mesh", "stl", "file", "3mf", "model format"] },
+  { node: "how", keywords: ["how do i order", "order process", "how does this work", "get started", "steps"] },
 ];
 
 export function matchIntent(text, hasOrder) {

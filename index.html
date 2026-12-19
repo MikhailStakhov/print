@@ -75,6 +75,27 @@
         <div id="filamentList"></div>
         <div class="preview-box" id="previewBox2"></div>
       </div>
+      <div class="panel" style="margin-top:1rem">
+        <h3>⚙ How should we print it?</h3>
+        <div class="quote-grid">
+          <label>Quality
+            <select id="optQuality">
+              <option value="draft">Draft (0.28 mm) — fastest, chunkier finish</option>
+              <option value="standard" selected>Standard (0.20 mm) — recommended</option>
+              <option value="fine">Fine (0.12 mm) — smoothest, takes longer (+60%)</option>
+            </select>
+          </label>
+          <label>Infill
+            <select id="optInfill">
+              <option value="0.10">Light (10%) — decorative parts</option>
+              <option value="0.20" selected>Standard (20%) — recommended</option>
+              <option value="0.40">Strong (40%) — functional parts</option>
+              <option value="0.80">Solid (80%) — heavy-duty</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted">Denser infill uses more material; finer layers take longer. The price updates instantly.</p>
+      </div>
       <div class="filament-actions">
         <button class="btn btn-ghost" data-goto="model">‹ Back</button>
         <button class="btn btn-primary" id="addToCartBtn">Add to cart</button>
@@ -172,30 +193,10 @@
     </section>
 
   </div>
-
-  <!-- ============ DISCOUNTS / GALLERY / CONTACT ============ -->
-  <section id="discounts" class="section">
-    <h2>Discounts</h2>
-    <div class="cards" id="discountCards"></div>
-  </section>
-
-  <section id="gallery" class="section">
-    <h2>Filaments &amp; featured prints</h2>
-    <div class="cards" id="galleryCards"></div>
-  </section>
-
-  <section id="contact" class="section">
-    <h2>Contact</h2>
-    <div class="cards">
-      <div class="card"><h3>📱 WhatsApp</h3><p><a id="contactWhatsapp" href="#">Message us</a></p></div>
-      <div class="card"><h3>✉️ Email</h3><p><a href="mailto:hello@mstools.me">hello@mstools.me</a></p></div>
-      <div class="card"><h3>📦 Track an order</h3><p><a href="#track" data-goto="track">Track my order</a> — reference + email needed</p></div>
-    </div>
-  </section>
 </main>
 
 <footer>
-  <p>© 2026 MS Tools · print.mstools.me</p>
+  <p>© 2026 MS Tools · print.mstools.me · questions? Use the 💬 chat, or email <a href="mailto:hello@mstools.me" style="color:#8b95a1">hello@mstools.me</a></p>
 </footer>
 
 <!-- ============ CART POPOVER (opened from header CART) ============ -->
@@ -211,7 +212,10 @@
       <div class="row"><span>Shipping</span><span id="popShip" class="muted">TBC (at checkout)</span></div>
       <div class="row grand"><span>Items total</span><span id="popTotal">£0.00</span></div>
     </div>
-    <button class="btn btn-primary" id="goCheckoutBtn" disabled>Checkout ›</button>
+    <div style="display:flex;gap:.5rem">
+      <button class="btn btn-ghost" id="addAnotherBtn">＋ Add another print</button>
+      <button class="btn btn-primary" id="goCheckoutBtn" disabled style="flex:1">Checkout ›</button>
+    </div>
   </div>
 </div>
 
@@ -290,6 +294,6 @@
   <div class="chat-foot muted">Decision-tree help · message us any time on WhatsApp</div>
 </div>
 
-<script type="module" src="app.js?v=20261219a"></script>
+<script type="module" src="app.js?v=20261219b"></script>
 </body>
 </html>

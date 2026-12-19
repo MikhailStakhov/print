@@ -188,6 +188,21 @@
         <div id="discountRows"></div>
         <button class="btn btn-ghost" id="addDiscountBtn">+ Add discount</button>
       </div>
+      <div class="panel">
+        <h3>🧮 Price-per-kg profit calculator</h3>
+        <p class="muted">Work out what a filament should sell at, based on what it actually costs you to run.</p>
+        <div class="quote-grid">
+          <label>Spool cost (£) <input type="number" step="0.5" id="pcSpool" value="18"></label>
+          <label>Spool weight (g) <input type="number" id="pcWeight" value="1000"></label>
+          <label>Printer power (W) <input type="number" id="pcPower" value="120"></label>
+          <label>Electricity (£/kWh) <input type="number" step="0.01" id="pcElec" value="0.25"></label>
+          <label>Failed prints (%) <input type="number" id="pcFail" value="8"></label>
+          <label>Margin (%) <input type="number" id="pcMargin" value="100"></label>
+          <label>Kg printed per month (for energy) <input type="number" step="0.5" id="pcMonthly" value="10"></label>
+        </div>
+        <button class="btn btn-primary" id="pcCalcBtn">Calculate</button>
+        <div id="pcResult" style="margin-top:.8rem"></div>
+      </div>
       <button class="btn btn-primary btn-lg" id="saveSettingsBtn">Save settings</button>
       <span id="setSaveNote" class="muted"></span>
     </div>
@@ -514,6 +529,35 @@ function renderDiscounts() {
       renderDiscounts();
     }));
 }
+
+/* ---- profit calculator ---- */
+$('pcCalcBtn').addEventListener('click', () => {
+  const spool = +$('pcSpool').value, weight = +$('pcWeight').value;
+  const power = +$('pcPower').value, elec = +$('pcElec').value;
+  const fail = +$('pcFail').value / 100, margin = +$('pcMargin').value / 100;
+  const monthly = +$('pcMonthly').value || 1;
+  if (!spool || !weight) { $('pcResult').innerHTML = '<span class="muted">Spool cost and weight required.</span>'; return; }
+
+  const materialPerKg = (spool / weight) * 1000;
+  // ~10h of printing per kg at standard quality (config rate: 6 cm³/h ≈ 1.2h per 100g solid)
+  const hoursPerKg = 1000 / (6 * 1.24);
+  const energyPerKg = (power / 1000) * hoursPerKg * elec;
+  const failOverheadPerKg = (materialPerKg + energyPerKg) * fail / (1 - fail);
+  const breakEven = materialPerKg + energyPerKg + failOverheadPerKg;
+  const suggested = breakEven * (1 + margin);
+
+  const monthlyMat = breakEven * monthly;
+  $('pcResult').innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.92rem">
+      <tr><td style="padding:4px 0;color:#8b95a1">Material</td><td style="text-align:right;color:#e8ecf1">£${materialPerKg.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:4px 0;color:#8b95a1">Electricity (${hoursPerKg.toFixed(1)} h/kg @ ${power}W)</td><td style="text-align:right;color:#e8ecf1">£${energyPerKg.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:4px 0;color:#8b95a1">Failed-print overhead (${(fail * 100).toFixed(0)}%)</td><td style="text-align:right;color:#e8ecf1">£${failOverheadPerKg.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:8px 0;font-weight:800">Break-even</td><td style="text-align:right;font-weight:800;color:#ffa02b">£${breakEven.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:8px 0;font-weight:800">Suggested sell price (+${(margin * 100).toFixed(0)}%)</td><td style="text-align:right;font-weight:800;color:#3ecf6f">£${suggested.toFixed(2)}/kg</td></tr>
+      <tr><td style="padding:4px 0;color:#8b95a1">Monthly cost @ ${monthly} kg</td><td style="text-align:right;color:#8b95a1">£${monthlyMat.toFixed(2)}</td></tr>
+    </table>
+    <p class="muted" style="margin-top:.5rem">Compare against your filament prices above (price ÷ margin = your take). A £22/kg sell price at your shop's 1.6× margin means ~£13.75/kg take — make sure break-even is comfortably below that.</p>`;
+});
 
 $('addDiscountBtn').addEventListener('click', () => {
   shopConfig.discounts.push({ title: 'New discount', description: '', cash_pct: null });

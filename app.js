@@ -54,6 +54,12 @@ async function init() {
 
   $('toFilamentBtn').addEventListener('click', () => gotoStep('filament'));
   $('addToCartBtn').addEventListener('click', addToCart);
+  $('optQuality').addEventListener('change', () => { state.printOpts.quality = $('optQuality').value; renderFilaments(); });
+  $('optInfill').addEventListener('change', () => { state.printOpts.infill = +$('optInfill').value; renderFilaments(); });
+  $('addAnotherBtn').addEventListener('click', () => {
+    $('cartModal').classList.add('hidden');
+    gotoStep('model');
+  });
 
   // cart popover
   $('cartPill').addEventListener('click', () => { updateCart(); $('cartModal').classList.remove('hidden'); });
@@ -111,12 +117,7 @@ function renderStatic() {
   const c = state.config;
   $('whatsappLink').href = waLink(c.whatsapp_number, 'Hi! Can I get an access code for cash / collection orders?');
   $('contactWhatsapp').href = waLink(c.whatsapp_number, 'Hi, I have a question about a 3D print order.');
-  $('discountCards').innerHTML = c.discounts.map((d) =>
-    `<div class="card"><h3>${d.title}</h3><p>${d.description}</p></div>`).join('');
-  $('galleryCards').innerHTML = c.gallery.map((g) =>
-    `<div class="card"><img src="${g.image}" alt="${g.title}">
-      <h3>${g.title}</h3><p class="muted">${g.description}</p>
-      ${g.price ? `<div class="price">£${g.price.toFixed(2)}</div>` : ''}</div>`).join('');
+  // discounts now live in the chatbot + checkout; contact via chat only
 }
 function waLink(num, text) {
   return `https://wa.me/${num.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
@@ -244,6 +245,21 @@ function swatchBg(f) {
   return f.color;
 }
 
+const QUALITY_MULT = { draft: 0.8, standard: 1.0, fine: 1.6 };
+
+function effectiveQuote() {
+  // quote adjusted for the chosen infill/quality
+  const q = state.quote;
+  if (!q) return null;
+  const p = state.config.pricing;
+  const infill = state.printOpts.infill;
+  const solid = infill + 0.35 * (1 - infill);           // infill + shell share
+  const grams = q.volume_cm3 * p.density_g_cm3 * solid;
+  const mult = QUALITY_MULT[state.printOpts.quality] || 1;
+  const hours = q.volume_cm3 / p.print_rate_cm3_per_hour * mult + 0.15;
+  return { ...q, grams, hours };
+}
+
 function unitPrice(fil, q) {
   const p = state.config.pricing;
   return Math.max(p.min_charge, (q.grams / 1000) * fil.price_per_kg * p.margin);
@@ -275,6 +291,7 @@ function renderFilaments() {
       <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''} ${!fit.fits ? 'disabled' : ''}>
       <span class="dot" style="background:${swatchBg(f)}"></span>
       <span class="fil-name">${f.name}
+        ${Array.isArray(f.colors) && f.colors.length > 1 ? `<br><small class="partner-tag">🌈 multi-colour spool — ${f.note || 'colours blend as it prints'}</small>` : ''}
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
         ${printerNote}${tooBig}
       </span>
@@ -421,9 +438,10 @@ function updateCart() {
   const itemHtml = state.cart.length
     ? state.cart.map((i, idx) => `
       <div class="cart-item">
-        <span class="dot" style="background:${fil(i.filamentId).color}"></span>
-        <span class="ci-name">${i.model}<br><small class="muted">${fil(i.filamentId).name}</small></span>
+        <span class="dot" style="background:${swatchBg(fil(i.filamentId))}"></span>
+        <span class="ci-name">${i.model}<br><small class="muted">${fil(i.filamentId).name}${i.print_opts ? ` · ${i.print_opts.quality} · ${Math.round(i.print_opts.infill * 100)}% infill` : ''}</small></span>
         <span class="qty"><button class="qbtn" data-cart="dec" data-idx="${idx}">−</button>${i.qty}<button class="qbtn" data-cart="inc" data-idx="${idx}">+</button></span>
+        <button class="qbtn del" data-cart="del" data-idx="${idx}" title="remove item">🗑</button>
         <span class="ci-price">£${(i.unit * i.qty).toFixed(2)}</span>
       </div>`).join('')
     : '<p class="muted">Cart is empty — add a print from the filament page.</p>';
@@ -475,6 +493,7 @@ function cartClick(e) {
   if (!it) return;
   if (op === 'inc') it.qty++;
   if (op === 'dec') { it.qty--; if (it.qty <= 0) state.cart.splice(idx, 1); }
+  if (op === 'del') state.cart.splice(idx, 1);
   updateCart();
 }
 
