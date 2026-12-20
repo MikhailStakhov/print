@@ -174,6 +174,7 @@
           <label>Discord webhook <input id="setDiscord"></label>
           <label>Trusted email domains (comma-separated) <input id="setDomains"></label>
           <label>Access codes (comma-separated) <input id="setCodes"></label>
+          <label>Admin emails (comma-separated) <input id="setAdmins" placeholder="mi.stakhov@outlook.com"></label>
         </div>
         <h3>✉️ Email notifications (SMTP)</h3>
         <div class="quote-grid">
@@ -465,6 +466,7 @@ function renderSettings() {
   const m = shopConfig.smtp || {};
   setV('smtpHost', m.host); setV('smtpPort', m.port); setV('smtpUser', m.user);
   setV('smtpPass', m.password); setV('smtpFrom', m['from']); setV('smtpTo', m.to);
+  setV('setAdmins', (shopConfig.admins || []).join(', '));
   const p = shopConfig.pricing || {};
   setV('pMin', p.min_charge); setV('pMargin', p.margin); setV('pInfill', p.infill_fraction);
   setV('pDensity', p.density_g_cm3); setV('pRate', p.print_rate_cm3_per_hour);
@@ -605,6 +607,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
       discord_webhook: getV('setDiscord'),
       trusted_domains: getV('setDomains') ? getV('setDomains').split(',').map((x) => x.trim()) : [],
       access_codes: getV('setCodes') ? getV('setCodes').split(',').map((x) => x.trim()) : [],
+      admins: getV('setAdmins') ? getV('setAdmins').split(',').map((x) => x.trim()) : undefined,
     },
     smtp: {
       host: getV('smtpHost'), port: +getV('smtpPort') || 587, user: getV('smtpUser'),
