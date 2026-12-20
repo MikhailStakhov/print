@@ -99,6 +99,28 @@
       <button class="btn btn-ghost" id="addFilamentBtn">+ Add filament</button>
       <button class="btn btn-primary" id="saveFilamentsBtn">Save filaments</button>
       <span id="filSaveNote" class="muted"></span>
+      <div class="panel">
+        <h3>🧮 Price-per-kg profit calculator</h3>
+        <p class="muted">Work out what a filament should sell at, based on what it actually costs you to run.</p>
+        <div class="quote-grid">
+          <label>Spool cost (£) <input type="number" step="0.5" id="pcSpool" value="18"></label>
+          <label>Spool weight (g) <input type="number" id="pcWeight" value="1000"></label>
+          <label>Printer power (W) <input type="number" id="pcPower" value="120"></label>
+          <label>Electricity (£/kWh) <input type="number" step="0.01" id="pcElec" value="0.25"></label>
+          <label>Failed prints (%) <input type="number" id="pcFail" value="8"></label>
+          <label>Margin (%) <input type="number" id="pcMargin" value="100"></label>
+          <label>Kg printed per month (for energy) <input type="number" step="0.5" id="pcMonthly" value="10"></label>
+        </div>
+        <h4 style="margin:.8rem 0 .2rem">Loss & scam risk (per 100 orders)</h4>
+        <div class="quote-grid">
+          <label>Shipped: lost/stolen (%) <input type="number" step="0.1" id="pcLost" value="1.5"></label>
+          <label>Shipped: scam claims (%) <input type="number" step="0.1" id="pcScam" value="1"></label>
+          <label>Collection: risk (%) <input type="number" step="0.1" id="pcCollRisk" value="0.2"></label>
+          <label>Average order value (£) <input type="number" step="0.5" id="pcAOV" value="12"></label>
+        </div>
+        <button class="btn btn-primary" id="pcCalcBtn">Calculate</button>
+        <div id="pcResult" style="margin-top:.8rem"></div>
+      </div>
     </div>
 
     <!-- SHIPPING -->
@@ -187,29 +209,6 @@
         <h3>Discount cards shown on the site</h3>
         <div id="discountRows"></div>
         <button class="btn btn-ghost" id="addDiscountBtn">+ Add discount</button>
-      </div>
-      <div class="panel">
-        <h3>🧮 Price-per-kg profit calculator</h3>
-        <p class="muted">Work out what a filament should sell at, based on what it actually costs you to run.</p>
-        <div class="quote-grid">
-          <label>Spool cost (£) <input type="number" step="0.5" id="pcSpool" value="18"></label>
-          <label>Spool weight (g) <input type="number" id="pcWeight" value="1000"></label>
-          <label>Printer power (W) <input type="number" id="pcPower" value="120"></label>
-          <label>Electricity (£/kWh) <input type="number" step="0.01" id="pcElec" value="0.25"></label>
-          <label>Failed prints (%) <input type="number" id="pcFail" value="8"></label>
-          <label>Margin (%) <input type="number" id="pcMargin" value="100"></label>
-          <label>Kg printed per month (for energy) <input type="number" step="0.5" id="pcMonthly" value="10"></label>
-        </div>
-        <h4 style="margin:.8rem 0 .2rem">Loss & scam risk (per 100 orders)</h4>
-        <div class="quote-grid">
-          <label>Shipped: lost/stolen (%) <input type="number" step="0.1" id="pcLost" value="1.5"></label>
-          <label>Shipped: scam claims (%) <input type="number" step="0.1" id="pcScam" value="1"></label>
-          <label>Collection: risk (%) <input type="number" step="0.1" id="pcCollRisk" value="0.2"></label>
-          <label>Average order value (£) <input type="number" step="0.5" id="pcAOV" value="12"></label>
-          <label>Average postage cost you pay (£) <input type="number" step="0.1" id="pcPostage" value="2.2"></label>
-        </div>
-        <button class="btn btn-primary" id="pcCalcBtn">Calculate</button>
-        <div id="pcResult" style="margin-top:.8rem"></div>
       </div>
       <button class="btn btn-primary btn-lg" id="saveSettingsBtn">Save settings</button>
       <span id="setSaveNote" class="muted"></span>
@@ -560,18 +559,16 @@ $('pcCalcBtn').addEventListener('click', async () => {
     c.shipping.methods.forEach((m) => fees[m.id] = m.price);
   } catch {}
   const fee = (id, size) => fees[id] && fees[id][size];
-  const postagePaid = +$('pcPostage').value || 0;
   const aov = +$('pcAOV').value || 12;
   const shipRisk = aov * ((+$('pcLost').value / 100) + (+$('pcScam').value / 100));
   const llRisk = shipRisk * 3;
   const collRisk = aov * (+$('pcCollRisk').value / 100);
 
   const chanRow = (label, feeS, feeM, risk) => {
-    const marginS = feeS - postagePaid, marginM = feeM - postagePaid;
-    const cls = (v) => v >= 0 ? '#e8ecf1' : '#e5534b';
+    const fmt = (v) => v == null ? '<span class="muted">n/a</span>' : `£${v.toFixed(2)}`;
     return `<tr><td style='padding:4px 0;color:#e8ecf1'>${label}</td>
-      <td style='text-align:right;color:${cls(marginS)}'>£${marginS.toFixed(2)}</td>
-      <td style='text-align:right;color:${cls(marginM)}'>£${marginM.toFixed(2)}</td>
+      <td style='text-align:right;color:#e8ecf1'>${fmt(feeS)}</td>
+      <td style='text-align:right;color:#e8ecf1'>${fmt(feeM)}</td>
       <td style='text-align:right;color:#e5534b'>£${risk.toFixed(2)}</td></tr>`;
   };
 
@@ -592,7 +589,7 @@ $('pcCalcBtn').addEventListener('click', async () => {
       ${fee('inpost_doorstep') ? chanRow('InPost Doorstep', fee('inpost_doorstep').small, fee('inpost_doorstep').medium, shipRisk) : ''}
       ${chanRow('Local collection', 0, 0, collRisk)}
     </table>
-    <p class="muted" style="margin-top:.6rem">Red shipping margin = you're subsidising postage from the print price — fine on small orders, watch it on heavy/medium ones (or bump the fee in Shipping). Untracked LL: RM compensation covers up to £20 but claims are slower — keep it under the £10 cap. Collection has no postage at all.</p>
+    <p class="muted" style="margin-top:.6rem">Postage is break-even by design — customers pay exactly what RM/InPost charge you, so your profit is the print margin alone. Untracked LL: RM compensation covers up to £20 but claims are slower — keep it under the £10 cap. Collection has no postage at all, which is why the collection discount can be generous.</p>
   `;
 });
 
