@@ -59,7 +59,6 @@ async function doTrack() {
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || 'Not found');
 
-    const items = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
     const flow = ['received', 'paid', 'printing', 'dispatched', 'delivered'];
     const idx = flow.indexOf(j.status === 'pending_verification' ? 'received' : j.status);
     const steps = flow.map((s, i) =>
