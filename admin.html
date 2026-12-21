@@ -355,7 +355,14 @@ function renderOrders() {
     const k = addrKey(o);
     if (k && !['delivered', 'cancelled'].includes(o.status)) (byAddr[k] = byAddr[k] || []).push(o.reference);
   });
-  $('countLabel').textContent = `${list.length} order${list.length === 1 ? '' : 's'}`;
+  // unpaid payment-link orders older than 3 days float to the top — partner confirms payment or cancels
+  const unpaidOld = (o) => o.payment === 'payment_link' && !o.payment_link
+    && o.placed_at < (Date.now() / 1000 - 3 * 86400)
+    && !['cancelled', 'paid', 'printing', 'dispatched', 'delivered'].includes(o.status);
+  list.sort((a, b) => (unpaidOld(b) ? 1 : 0) - (unpaidOld(a) ? 1 : 0)
+    || b.placed_at - a.placed_at);
+  $('countLabel').textContent = `${list.length} order${list.length === 1 ? '' : 's'}` +
+    (list.some(unpaidOld) ? ` · <strong style="color:var(--bad)">${list.filter(unpaidOld).length} unpaid 3+ days ⏰</strong>` : '');
   $('orders').innerHTML = list.map((o) => {
     const items = o.items.map((i) => `${i.model} × ${i.qty} (${i.filamentId}, ${i.grams}g)`).join('<br>');
     const g = o.gate || {};
@@ -369,6 +376,7 @@ function renderOrders() {
       <div class="order-head">
         <strong>${o.reference}</strong>
         <span class="badge ${o.status}">${o.status}${flag && o.status !== 'pending_verification' ? ' ⚠ gate' : ''}</span>
+        ${unpaidOld(o) ? '<span class="badge cancelled">⏰ unpaid 3+ days — confirm payment or cancel</span>' : ''}
         <span class="muted">${fmtDate(o.placed_at)}</span>
         <span><b>£${(o.totals.total ?? 0).toFixed(2)}</b> <span class="muted">(${o.payment})</span></span>
       </div>

@@ -933,7 +933,17 @@ async function doTrack() {
     const untracked = j.delivery === 'rm_large_letter';
     const itemsList = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
 
-    // sketch-style hero status: countdown / claim state
+    // sketch-style hero status: countdown / claim / payment windows
+    // ring colours: green >3 days, orange >1 day, red <1 day
+    const ringCls = (days) => days > 3 ? 'green' : days > 1 ? 'orange' : 'red';
+    const daysWord = (d) => d === 1 ? 'One day' : d + ' days';
+
+    // payment window: payment-link orders get 3 days from order creation to pay
+    const payDeadline = (j.created || 0) + 3 * 86400;
+    const payDaysLeft = Math.ceil((payDeadline - Date.now() / 1000) / 86400);
+    const awaitingLink = j.payment === 'payment_link' && !j.payment_link;
+    const awaitingConfirmation = j.payment === 'payment_link' && !!j.payment_link;
+
     let hero = '';
     if (j.tracking?.claim_raised) {
       hero = `<div class="hero-status red"><span class="big-badge red">1</span>
@@ -942,15 +952,32 @@ async function doTrack() {
       hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
         <div>Delivered — enjoy your print!</div></div>`;
     } else if (dispatched && tr.days_until_arrival != null) {
-      hero = tr.days_until_arrival >= 0
-        ? `<div class="hero-status green"><span class="big-badge green">${tr.days_until_arrival}</span>
-           <div>${tr.days_until_arrival === 1 ? 'One day' : tr.days_until_arrival + ' days'} until your order is meant to be arriving.</div></div>`
+      const d = tr.days_until_arrival;
+      hero = d >= 0
+        ? `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
+           <div>${daysWord(d)} until your order is meant to be arriving.</div></div>`
         : `<div class="hero-status red"><span class="big-badge red">!</span>
            <div>This order is past its estimated arrival. If it still hasn't shown up, raise a claim below.</div></div>`;
+    } else if (j.payment === 'payment_link' && !j.payment_link) {
+      const d = Math.max(0, payDaysLeft);
+      hero = `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
+        <div><strong>Order Awaiting Payment.</strong> ${daysWord(Math.max(1, d))} left to pay from the link we email you — after that the order may be cancelled.</div></div>`;
+    } else if (j.payment === 'payment_link' && awaitingConfirmation) {
+      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+        <div><strong>Order Awaiting Payment Confirmation.</strong> We check the payment landed, then start printing.</div></div>`;
     } else if (j.status === 'pending_verification') {
       hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
         <div>Awaiting verification — we'll confirm or cancel it shortly.</div></div>`;
     }
+
+    // payment details block: how to pay, right on the tracking page
+    const payDetails = j.payment === 'payment_link'
+      ? (j.payment_link
+          ? `<div style="margin:.8rem 0"><a href="${j.payment_link}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:.5rem 1.4rem">💳 Pay this order ↗</a></div>`
+          : `<div class="muted" style="margin:.8rem 0">💳 Your payment link will be emailed to ${$('trackEmail').value.trim()} — and appears here once sent.</div>`)
+      : j.payment === 'bank_transfer' && !delivered
+      ? `<div style="margin:.8rem 0" class="muted">🏦 Pay by bank transfer — details are in your confirmation email (reference <code>${j.reference}</code>).</div>`
+      : j.payment === 'cash' ? `<div class="muted" style="margin:.8rem 0">💵 Pay cash when you collect.</div>` : '';
 
     // claim button: dispatched + claim window passed, not yet raised/delivered
     const claimDue = dispatched && !tr.claim_raised && !delivered &&
@@ -967,8 +994,7 @@ async function doTrack() {
         <div class="inside-list">${itemsList}</div>
         <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${j.delivery} · Payment: ${j.payment}</p>
         ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
-        ${j.payment === 'payment_link' && !j.payment_link && !delivered ? '<p>💳 We\'ll email your payment link shortly.</p>' : ''}
-        ${j.payment_link ? `<p><a href="${j.payment_link}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:.4rem 1.2rem">💳 Pay this order ↗</a></p>` : ''}
+        ${payDetails}
         ${dispatched && tr.estimated_arrival && !delivered ? `
           <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
           ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
