@@ -175,6 +175,7 @@
           <label>Trusted email domains (comma-separated) <input id="setDomains"></label>
           <label>Access codes (comma-separated) <input id="setCodes"></label>
           <label>Admin emails (comma-separated) <input id="setAdmins" placeholder="mi.stakhov@outlook.com"></label>
+          <label>17TRACK API key (free tier: 100 checks/mo — auto-checks dispatched parcels) <input id="setSeventeen" placeholder="paste key from api.17track.net"></label>
         </div>
         <h3>✉️ Email notifications (SMTP)</h3>
         <div class="quote-grid">
@@ -480,6 +481,7 @@ function renderSettings() {
   setV('smtpHost', m.host); setV('smtpPort', m.port); setV('smtpUser', m.user);
   setV('smtpPass', m.password); setV('smtpFrom', m['from']); setV('smtpTo', m.to);
   setV('setAdmins', (shopConfig.admins || []).join(', '));
+  setV('setSeventeen', shopConfig.seventeen_api_key || '');
   const p = shopConfig.pricing || {};
   setV('pMin', p.min_charge); setV('pMargin', p.margin); setV('pInfill', p.infill_fraction);
   setV('pDensity', p.density_g_cm3); setV('pRate', p.print_rate_cm3_per_hour);
@@ -622,6 +624,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
       trusted_domains: getV('setDomains') ? getV('setDomains').split(',').map((x) => x.trim()) : [],
       access_codes: getV('setCodes') ? getV('setCodes').split(',').map((x) => x.trim()) : [],
       admins: getV('setAdmins') ? getV('setAdmins').split(',').map((x) => x.trim()) : undefined,
+      seventeen_api_key: getV('setSeventeen'),
     },
     smtp: {
       host: getV('smtpHost'), port: +getV('smtpPort') || 587, user: getV('smtpUser'),
