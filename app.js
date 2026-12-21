@@ -84,9 +84,6 @@ async function init() {
   $('verifyBtn').addEventListener('click', verifyGate);
   $('placeOrderBtn').addEventListener('click', placeOrder);
 
-  // tracking (its own page now)
-  $('trackBtn').addEventListener('click', doTrack);
-
   // account
   $('userPill').addEventListener('click', openAccount);
   $('closeAccount').addEventListener('click', () => $('accountModal').classList.add('hidden'));
@@ -791,9 +788,9 @@ function runChatAction(opt) {
     const mine = myOrders();
     if (mine.length) {
       const last = mine[mine.length - 1];
-      openTrack(last.ref, last.email); // prefills + auto-tracks
+      goTrack(last.ref, last.email);
     } else {
-      gotoStep('track');
+      location.href = 'track.html';
     }
     return;
   }
@@ -906,126 +903,10 @@ function chatFreeText(text) {
 }
 
 /* ============ order tracking (page) ============ */
-function openTrack(prefRef, prefEmail) {
-  gotoStep('track');
-  if (prefRef) $('trackRef').value = prefRef;
-  if (prefEmail) $('trackEmail').value = prefEmail;
-  if (prefRef && prefEmail) doTrack();
+function goTrack(ref, email) {
+  location.href = `track.html?ref=${encodeURIComponent(ref || '')}&email=${encodeURIComponent(email || '')}`;
 }
 
-async function doTrack() {
-  const ref = $('trackRef').value.trim(), email = $('trackEmail').value.trim();
-  if (!ref || !email) return;
-  const out = $('trackResult');
-  out.classList.remove('hidden');
-  try {
-    const r = await fetch(`${API}/api/track?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(email)}`);
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.detail || 'Not found');
-    const items = j.items.map((i) => `• ${i.model} × ${i.qty} — £${(i.unit * i.qty).toFixed(2)}`).join('<br>');
-    const flow = ['received', 'paid', 'printing', 'dispatched', 'delivered'];
-    const idx = flow.indexOf(j.status === 'pending_verification' ? 'received' : j.status);
-    const steps = flow.map((s, i) =>
-      `<span class="tstep ${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}">${s}</span>`).join('<span class="tarrow">›</span>');
-    const tr = j.tracking || {};
-    const dispatched = j.status === 'dispatched';
-    const delivered = j.status === 'delivered';
-    const untracked = j.delivery === 'rm_large_letter';
-    const itemsList = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
-
-    // sketch-style hero status: countdown / claim / payment windows
-    // ring colours: green >3 days, orange >1 day, red <1 day
-    const ringCls = (days) => days > 3 ? 'green' : days > 1 ? 'orange' : 'red';
-    const daysWord = (d) => d === 1 ? 'One day' : d + ' days';
-
-    // payment window: payment-link orders get 3 days from order creation to pay
-    const payDeadline = (j.created || 0) + 3 * 86400;
-    const payDaysLeft = Math.ceil((payDeadline - Date.now() / 1000) / 86400);
-    const awaitingLink = j.payment === 'payment_link' && !j.payment_link;
-    const awaitingConfirmation = j.payment === 'payment_link' && !!j.payment_link;
-
-    let hero = '';
-    if (j.tracking?.claim_raised) {
-      hero = `<div class="hero-status red"><span class="big-badge red">1</span>
-        <div>You've raised a claim for non-delivery.<br>We're giving your courier some more time.</div></div>`;
-    } else if (delivered) {
-      hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
-        <div>Delivered — enjoy your print!</div></div>`;
-    } else if (dispatched && tr.days_until_arrival != null) {
-      const d = tr.days_until_arrival;
-      hero = d >= 0
-        ? `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
-           <div>${daysWord(d)} until your order is meant to be arriving.</div></div>`
-        : `<div class="hero-status red"><span class="big-badge red">!</span>
-           <div>This order is past its estimated arrival. If it still hasn't shown up, raise a claim below.</div></div>`;
-    } else if (j.payment === 'payment_link' && !j.payment_link) {
-      const d = Math.max(0, payDaysLeft);
-      hero = `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
-        <div><strong>Order Awaiting Payment.</strong> ${daysWord(Math.max(1, d))} left to pay from the link we email you — after that the order may be cancelled.</div></div>`;
-    } else if (j.payment === 'payment_link' && awaitingConfirmation) {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment Confirmation.</strong> We check the payment landed, then start printing.</div></div>`;
-    } else if (j.status === 'pending_verification') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
-        <div>Awaiting verification — we'll confirm or cancel it shortly.</div></div>`;
-    } else if (j.status === 'received' && j.payment === 'bank_transfer') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment Confirmation.</strong> Pay by bank transfer using the details in your confirmation email — we check and start printing.</div></div>`;
-    } else if (j.status === 'received' && j.payment === 'payment_link') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment.</strong> Use the payment link below — we start printing once it's paid.</div></div>`;
-    } else if (j.status === 'paid') {
-      hero = `<div class="hero-status green"><span class="big-badge green">💸</span>
-        <div>Payment confirmed — your order is joining the print queue.</div></div>`;
-    } else if (j.status === 'printing') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">🖨</span>
-        <div>Printing now — we'll email you the moment it's dispatched.</div></div>`;
-    }
-
-    // payment details block: how to pay, right on the tracking page
-    const payDetails = j.payment === 'payment_link'
-      ? (j.payment_link
-          ? `<div style="margin:.8rem 0"><a href="${j.payment_link}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:.5rem 1.4rem">💳 Pay this order ↗</a></div>`
-          : `<div class="muted" style="margin:.8rem 0">💳 Your payment link will be emailed to ${$('trackEmail').value.trim()} — and appears here once sent.</div>`)
-      : j.payment === 'bank_transfer' && !delivered
-      ? `<div style="margin:.8rem 0" class="muted">🏦 Pay by bank transfer — details are in your confirmation email (reference <code>${j.reference}</code>).</div>`
-      : j.payment === 'cash' ? `<div class="muted" style="margin:.8rem 0">💵 Pay cash when you collect.</div>` : '';
-
-    // claim button: dispatched + claim window passed, not yet raised/delivered
-    const claimDue = dispatched && !tr.claim_raised && !delivered &&
-      (tr.claim_after_ts ? Date.now() / 1000 >= tr.claim_after_ts : false);
-
-    out.innerHTML = `
-      <div class="order-ok track-card">
-        ${hero}
-        <div class="timeline">${steps}</div>
-        ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number on this service.</p>' : ''}
-        ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
-          ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
-        <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
-        <div class="inside-list">${itemsList}</div>
-        <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${j.delivery} · Payment: ${j.payment}</p>
-        ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
-        ${payDetails}
-        ${dispatched && tr.estimated_arrival && !delivered ? `
-          <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
-          ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
-        ${claimDue ? `<button class="btn btn-ghost" id="raiseClaimBtn">📕 Raise a non-delivery claim</button><span id="claimNote" class="muted"></span>` : ''}
-        <div id="trackTickets" class="track-tickets"></div>
-      </div>`;
-    loadTrackTickets(j.reference, $('trackEmail').value.trim());
-    $('raiseClaimBtn')?.addEventListener('click', async () => {
-      const r = await fetch(`${API}/api/support/claim`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref: j.reference, email }),
-      });
-      if (r.ok) doTrack();
-      else $('claimNote').textContent = (await r.json()).detail || 'failed';
-    });
-  } catch (e) {
-    out.innerHTML = `<div class="error-box">⚠ ${e.message}</div>`;
-  }
-}
 
 /* ============ order ============ */
 async function placeOrder() {
@@ -1126,9 +1007,7 @@ async function placeOrder() {
     $('orderResult').classList.remove('hidden');
     $('placeOrderBtn').classList.add('hidden');
     // send them straight to their tracking page
-    $('trackThisBtn').addEventListener('click', () =>
-      openTrack(out.reference, payload.customer.email));
-    openTrack(out.reference, payload.customer.email);
+    goTrack(out.reference, payload.customer.email);
   } catch (e) {
     alert(`Order failed: ${e.message}`);
   } finally {
@@ -1219,7 +1098,7 @@ async function renderAccountView() {
     $('accOrders').querySelectorAll('.acc-order').forEach((el) =>
       el.addEventListener('click', () => {
         $('accountModal').classList.add('hidden');
-        openTrack(el.dataset.ref, el.dataset.email);
+        goTrack(el.dataset.ref, el.dataset.email);
       }));
     updateUserPill();
   } catch {
