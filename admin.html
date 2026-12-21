@@ -395,7 +395,10 @@ function renderOrders() {
         <label>Tracking code
           <input data-code="${o.reference}" value="${o.tracking?.tracking_code || ''}" placeholder="e.g. II902451839GB">
         </label>
-        <button class="btn btn-primary" data-save="${o.reference}">Save</button>
+        <label>Payment link (from your banking app)
+          <input data-plink="${o.reference}" value="${o.payment_link || ''}" placeholder="https://revolut.me/…">
+        </label>
+        <button class="btn btn-primary" data-save="${o.reference}">Save & send</button>
         <span class="muted" id="saved-${o.reference}"></span>
       </div>
     </div>`;
@@ -429,6 +432,8 @@ async function saveOrder(ref) {
   const current = allOrders.find((o) => o.reference === ref);
   if (status !== current.status) body.status = status;
   if (code !== (current.tracking?.tracking_code || '')) body.tracking_code = code;
+  const plink = document.querySelector(`[data-plink="${ref}"]`).value.trim();
+  if (plink !== (current.payment_link || '')) body.payment_link = plink;
   if (!Object.keys(body).length) return;
   const r = await fetch(`${API}/api/admin/order/${ref}`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
@@ -484,7 +489,7 @@ function renderSellers() {
       <input data-seller="${name}" data-k="name" value="${name}" title="seller name">
       <input type="number" step="0.5" data-seller="${name}" data-k="free_min" value="${s.free_min ?? ''}" placeholder="global">
       <label class="switch"><input type="checkbox" data-seller="${name}" data-k="allow_cash" ${s.allow_cash ? 'checked' : ''}> cash</label>
-      <input data-seller="${name}" data-k="bank_details" value="${s.bank_details || ''}" placeholder="bank details">
+      <input data-seller="${name}" data-k="payment_link" value="${s.payment_link || ''}" placeholder="payment link (revolut.me/…)">
       <button class="btn btn-ghost" data-sellerdel="${name}">✕</button>
       <input data-seller="${name}" data-k="printers" style="grid-column:1/-1" value="${(s.printers || []).map((p) => `${p.name} ${p.x}x${p.y}x${p.z}`).join(', ')}" placeholder="Printers: Name WxDxH mm, comma-separated (e.g. Bambu A1 mini 180x180x180)">
     </div>`).join('');
@@ -495,6 +500,7 @@ function renderSellers() {
       let v = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
       if (k === 'free_min') v = v === '' ? null : +v;
       if (k === 'name' && v && v !== old) { delete ss[old]; ss[v] = s; renderSellers(); return; }
+      if (k === 'payment_link') { s.payment_link = v; return; }
       if (k === 'printers') {
         s.printers = v.split(',').map((part) => {
           const m = part.trim().match(/^(.*?)\s+(\d+)x(\d+)x(\d+)$/i);

@@ -551,14 +551,15 @@ function renderPayments() {
   const cashAllowed = state.shipMethod === 'collection'
     && state.cart.every((i) => (sellersCfg[i.seller || 'MS Tools'] || {}).allow_cash === true);
   $('paymentList').innerHTML = [
-    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Anyone · details shown after ordering · collection orders get the collection discount' },
+    { id: 'payment_link', label: 'Payment link', desc: 'Anyone · we email you a secure link for the exact amount' },
+    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Alternative · details shown after ordering · collection orders get the collection discount' },
     { id: 'cash', label: 'Cash', desc: cashAllowed
         ? 'On local collection · collection discount · referral codes stack'
         : 'Not available — cash is collection-only for sellers who accept it',
       disabled: !cashAllowed },
   ].map((p) => `<label class="opt-row ${p.disabled ? 'disabled' : ''}">
     <input type="radio" name="payment" value="${p.id}" ${state.payment === p.id ? 'checked' : ''} ${p.disabled ? 'disabled' : ''}>
-    <span class="dot" style="background:${p.id === 'cash' ? '#8a2be2' : '#3ecf6f'}"></span>
+    <span class="dot" style="background:${p.id === 'cash' ? '#8a2be2' : p.id === 'payment_link' ? '#2f7cf6' : '#3ecf6f'}"></span>
     <span class="opt-name">${p.label}<br><small class="muted">${p.desc}</small></span>
   </label>`).join('');
   $('paymentList').querySelectorAll('input[name=payment]').forEach((r) =>
@@ -966,6 +967,8 @@ async function doTrack() {
         <div class="inside-list">${itemsList}</div>
         <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${j.delivery} · Payment: ${j.payment}</p>
         ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
+        ${j.payment === 'payment_link' && !j.payment_link && !delivered ? '<p>💳 We\'ll email your payment link shortly.</p>' : ''}
+        ${j.payment_link ? `<p><a href="${j.payment_link}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:.4rem 1.2rem">💳 Pay this order ↗</a></p>` : ''}
         ${dispatched && tr.estimated_arrival && !delivered ? `
           <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
           ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
@@ -1066,6 +1069,8 @@ async function placeOrder() {
     $('orderResult').innerHTML = `
       <h3>✅ Order received!</h3>
       <p>Reference: <code>${out.reference}</code></p>
+      ${payload.payment === 'payment_link' ? `
+        <p>💳 We'll email a secure <strong>payment link</strong> for <strong>£${payload.totals.total.toFixed(2)}</strong> to ${payload.customer.email} shortly — pay it and we start printing straight away.</p>` : ''}
       ${payload.payment === 'bank_transfer' ? (out.payment_split || []).length > 1 ? `
         <p>Pay each seller separately (use <strong>${out.reference}</strong> as the reference on all):</p>
         ${(out.payment_split).map((p) => `
@@ -1076,8 +1081,8 @@ async function placeOrder() {
         <p class="muted">Parcels may arrive separately.</p>` : `
         <p>Pay <strong>£${payload.totals.total.toFixed(2)}</strong> by bank transfer:<br>
         <code>${state.config.bank_details}</code><br>
-        Use <strong>${out.reference}</strong> as the payment reference.</p>` : `
-        <p>We'll confirm payment/collection details with you shortly.</p>`}
+        Use <strong>${out.reference}</strong> as the payment reference.</p>` : ''}
+      ${payload.payment === 'cash' ? `<p>We'll confirm cash collection details with you shortly.</p>` : ''}
       <button class="btn btn-primary" id="trackThisBtn">Track this order ›</button>
       <p class="muted">Save your reference — you can track the order any time.</p>`;
     $('orderResult').classList.remove('hidden');
