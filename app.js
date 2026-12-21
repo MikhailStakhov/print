@@ -968,6 +968,18 @@ async function doTrack() {
     } else if (j.status === 'pending_verification') {
       hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
         <div>Awaiting verification — we'll confirm or cancel it shortly.</div></div>`;
+    } else if (j.status === 'received' && j.payment === 'bank_transfer') {
+      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+        <div><strong>Order Awaiting Payment Confirmation.</strong> Pay by bank transfer using the details in your confirmation email — we check and start printing.</div></div>`;
+    } else if (j.status === 'received' && j.payment === 'payment_link') {
+      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+        <div><strong>Order Awaiting Payment.</strong> Use the payment link below — we start printing once it's paid.</div></div>`;
+    } else if (j.status === 'paid') {
+      hero = `<div class="hero-status green"><span class="big-badge green">💸</span>
+        <div>Payment confirmed — your order is joining the print queue.</div></div>`;
+    } else if (j.status === 'printing') {
+      hero = `<div class="hero-status orange"><span class="big-badge orange">🖨</span>
+        <div>Printing now — we'll email you the moment it's dispatched.</div></div>`;
     }
 
     // payment details block: how to pay, right on the tracking page
