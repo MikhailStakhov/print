@@ -3,206 +3,227 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Track your order — MS Tools</title>
+<title>Your orders — MS Tools</title>
 <link rel="stylesheet" href="styles.css">
 <style>
   .track-wrap { max-width: 1000px; margin: 0 auto; padding: 2.5rem 1.2rem 4rem; }
   .track-back { display: inline-block; margin-bottom: 1rem; color: var(--muted); text-decoration: none; font-weight: 600; }
   .track-back:hover { color: var(--text); }
+  .order-card-list { display: grid; gap: .8rem; }
+  .order-entry {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1rem 1.2rem; cursor: pointer; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  }
+  .order-entry:hover { border-color: var(--accent); }
+  .badge { padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 700; text-transform: capitalize; }
+  .badge.received, .badge.pending_verification { background: rgba(255,160,43,.15); color: var(--accent-2); }
+  .badge.paid { background: rgba(62,207,111,.15); color: var(--good); }
+  .badge.printing { background: rgba(255,160,43,.25); color: var(--accent-2); }
+  .badge.dispatched { background: rgba(138,43,226,.2); color: #b78bff; }
+  .badge.delivered { background: rgba(62,207,111,.3); color: var(--good); }
+  .badge.cancelled { background: rgba(229,83,75,.2); color: var(--bad); }
+  .thread { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; }
+  .thread .chat-msg { font-size: .88rem; }
+  .chat-msg { border-radius: 10px; padding: .6rem .8rem; margin-bottom: .5rem; }
+  .chat-msg.bot { background: var(--panel); border: 1px solid var(--border); }
+  .chat-msg.you { background: rgba(138,43,226,.25); border: 1px solid var(--purple); }
 </style>
 </head>
 <body>
 
 <div class="track-wrap">
   <a class="track-back" href="https://print.mstools.me/">← Back to MS Tools</a>
-  <h2>Track your order</h2>
-
-  <div class="panel">
-    <label>Order reference <input type="text" id="trackRef" placeholder="MST-XXXXXX"></label>
-    <label>Email used when ordering <input type="email" id="trackEmail" placeholder="you@example.com"></label>
-    <button class="btn btn-primary" id="trackBtn">Track</button>
-    <div id="trackResult" class="hidden"></div>
-  </div>
-
-  <p class="muted">Need help with this order? Use the chat on the main site — tickets are answered by email.</p>
+  <h2 id="pageTitle">Your orders</h2>
+  <div id="content"><p class="muted">Loading your orders…</p></div>
 </div>
 
 <script>
 const API = window.API_BASE || 'https://api.mstools.me';
 const $ = (id) => document.getElementById(id);
-
-// prefill from URL: track.html?ref=MST-..&email=..
-const params = new URLSearchParams(location.search);
-if (params.get('ref')) $('trackRef').value = params.get('ref');
-if (params.get('email')) $('trackEmail').value = params.get('email');
-if (params.get('ref') && params.get('email')) doTrack();
-
-$('trackBtn').addEventListener('click', doTrack);
-[$('trackRef'), $('trackEmail')].forEach((inp) =>
-  inp.addEventListener('keydown', (e) => e.key === 'Enter' && doTrack()));
-
-
+const deviceOrders = () => JSON.parse(localStorage.getItem('mstools_orders') || '[]');
+const auth = (() => { try { return JSON.parse(localStorage.getItem('mstools_auth') || 'null'); } catch { return null; } })();
 const daysWord = (d) => d === 1 ? 'One day' : d + ' days';
 const ringCls = (days) => days > 3 ? 'green' : days > 1 ? 'orange' : 'red';
+const FLOW = ['received', 'paid', 'printing', 'dispatched', 'delivered'];
 
-async function doTrack() {
-  const ref = $('trackRef').value.trim().toUpperCase(), email = $('trackEmail').value.trim();
-  if (!ref || !email) return;
-  const out = $('trackResult');
-  out.classList.remove('hidden');
-  out.innerHTML = '<p class="muted">Looking it up…</p>';
-  try {
-    const r = await fetch(`${API}/api/track?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(email)}`);
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.detail || 'Not found');
+// ---------- list view: orders from this device + signed-in account ----------
+async function showList() {
+  const box = $('content');
+  const entries = new Map(); // ref -> email
+  deviceOrders().forEach((o) => entries.set(o.ref, o.email));
 
-    const flow = ['received', 'paid', 'printing', 'dispatched', 'delivered'];
-    const idx = flow.indexOf(j.status === 'pending_verification' ? 'received' : j.status);
-    const steps = flow.map((s, i) =>
-      `<span class="tstep ${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}">${s}</span>`).join('<span class="tarrow">›</span>');
-
-    const tr = j.tracking || {};
-    const dispatched = j.status === 'dispatched';
-    const delivered = j.status === 'delivered';
-    const dmethod = j.delivery?.method || j.delivery || '';
-    const channelNames = {
-      rm_large_letter: 'Royal Mail Large Letter',
-      rm_tracked48: 'Royal Mail Tracked 48',
-      inpost_locker: 'InPost Locker',
-      inpost_doorstep: 'InPost Doorstep',
-      collection: 'Local collection',
-    };
-    const channelLabel = channelNames[dmethod] || dmethod;
-    const untracked = dmethod === 'rm_large_letter';
-
-    // hero: countdown / claim / payment states (ring: green >3d, orange >1d, red <1d)
-    let hero = '';
-    if (tr.claim_raised) {
-      hero = `<div class="hero-status red"><span class="big-badge red">1</span>
-        <div>You've raised a claim for non-delivery.<br>We're giving your courier some more time.</div></div>`;
-    } else if (delivered) {
-      hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
-        <div>Delivered — enjoy your print!</div></div>`;
-    } else if (dispatched && tr.days_until_arrival != null) {
-      const d = tr.days_until_arrival;
-      hero = d >= 0
-        ? `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
-           <div>${daysWord(d)} until your order is meant to be arriving.</div></div>`
-        : `<div class="hero-status red"><span class="big-badge red">!</span>
-           <div>This order is past its estimated arrival. Raise a claim below — photos help.</div></div>`;
-    } else if (j.payment === 'payment_link' && !j.payment_link) {
-      const created = j.created || 0;
-      const daysLeft = Math.max(0, Math.ceil(((created + 3 * 86400) - Date.now() / 1000) / 86400));
-      hero = `<div class="hero-status"><span class="big-badge ${ringCls(daysLeft)}">${daysLeft}</span>
-        <div><strong>Order Awaiting Payment.</strong> ${daysWord(Math.max(1, daysLeft))} left to pay from the link we email you — after that the order may be cancelled.</div></div>`;
-    } else if (j.payment === 'payment_link' && j.payment_link) {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment Confirmation.</strong> We check the payment landed, then start printing.</div></div>`;
-    } else if (j.status === 'pending_verification') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
-        <div><strong>Order Awaiting Payment Confirmation.</strong> We verify known customers before cash/collection orders — this one's in that queue.</div></div>`;
-    } else if (j.status === 'received' && j.payment === 'bank_transfer') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment Confirmation.</strong> Pay by bank transfer using the details in your confirmation email — we check and start printing.</div></div>`;
-    } else if (j.status === 'received') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
-        <div><strong>Order Awaiting Payment.</strong> Use the payment link below — we start printing once it's paid.</div></div>`;
-    } else if (j.status === 'paid') {
-      hero = `<div class="hero-status green"><span class="big-badge green">💸</span>
-        <div>Payment confirmed — your order is joining the print queue.</div></div>`;
-    } else if (j.status === 'printing') {
-      hero = `<div class="hero-status orange"><span class="big-badge orange">🖨</span>
-        <div>Printing now — we'll email you the moment it's dispatched.</div></div>`;
-    }
-
-    const items = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
-    const claimDue = dispatched && !tr.claim_raised && !delivered &&
-      (tr.claim_after_ts ? Date.now() / 1000 >= tr.claim_after_ts : false);
-
-    // filament colours/names for the item list
-    let filMap = {};
+  if (auth?.token) {
     try {
-      const c = await (await fetch(`${API}/api/config`)).json();
-      c.filaments.forEach((f) => filMap[f.id] = f);
+      const acct = await (await fetch(`${API}/api/me`, { headers: { Authorization: `Bearer ${auth.token}` } })).json();
+      (acct.orders || []).forEach((o) => entries.set(o.reference, acct.email));
     } catch {}
-
-    const itemRows = j.items.map((i) => {
-      const f = filMap[i.filamentId] || {};
-      const dot = Array.isArray(f.colors) && f.colors.length > 1
-        ? `background:linear-gradient(135deg, ${f.colors.join(',')})`
-        : `background:${f.color || '#8b95a1'}`;
-      return `<tr>
-        <td style="padding:6px 0"><span class="dot" style="${dot}"></span> ${i.model}</td>
-        <td style="padding:6px 0;color:#8b95a1">${f.name || i.filamentId} × ${i.qty}
-          ${i.print_opts ? `<br><small style="color:#5a6570">${i.print_opts.quality} · ${Math.round(i.print_opts.infill * 100)}% infill · ~${Math.round(i.grams)}g</small>` : ''}</td>
-        <td style="padding:6px 0;text-align:right;color:#ffa02b">£${(i.unit * i.qty).toFixed(2)}</td>
-      </tr>`;
-    }).join('');
-
-    const addr = j.delivery?.address;
-    const addrHtml = addr
-      ? `<br>📍 ${addr.line1}${addr.line2 ? ', ' + addr.line2 : ''}, ${addr.city} ${addr.postcode}`
-      : '';
-    const lockHtml = j.delivery?.locker
-      ? `<br>📍 InPost locker: ${j.delivery.locker.name} — ${j.delivery.locker.address}`
-      : '';
-    const orderedOn = j.created ? new Date(j.created * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-    const shipHtml = (j.totals.shipping || 0) === 0
-      ? '<span style="color:#3ecf6f;font-weight:bold">FREE</span>'
-      : `£${(j.totals.shipping || 0).toFixed(2)}`;
-
-    out.innerHTML = `
-      <div class="order-ok track-card">
-        ${hero}
-        <div class="timeline">${steps}</div>
-
-        <div style="background:#151a21;border-radius:10px;padding:4px 14px;margin:14px 0">
-          <table style="width:100%;border-collapse:collapse;font-size:.92rem">
-            <tr><td colspan="3" style="padding:10px 0 2px;color:#8b95a1;font-size:12px;letter-spacing:1px">WHAT'S INSIDE</td></tr>
-            ${itemRows}
-            <tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Postage (${channelLabel})</td>
-                <td style="padding:4px 0;text-align:right;color:${(j.totals.shipping || 0) === 0 ? '#3ecf6f' : '#e8ecf1'}">${shipHtml}</td></tr>
-            ${(j.totals.discount || 0) > 0 ? `<tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Discount</td><td style="padding:4px 0;text-align:right;color:#3ecf6f">−£${j.totals.discount.toFixed(2)}</td></tr>` : ''}
-            <tr><td colspan="2" style="padding:10px 0 4px;font-weight:800;color:#e8ecf1">Total</td><td style="padding:10px 0 4px;text-align:right;font-weight:800;font-size:16px;color:#ffa02b">£${(j.totals.total || 0).toFixed(2)}</td></tr>
-          </table>
-        </div>
-
-        <div style="background:#151a21;border-radius:10px;padding:12px 14px;margin:14px 0;font-size:.92rem;color:#8b95a1">
-          <div style="color:#e8ecf1;margin-bottom:6px"><b>Delivery</b></div>
-          ${j.delivery?.method === 'collection' ? '🚶 Local collection — we’ll arrange a time with you' : ''}
-          ${j.delivery?.method === 'inpost_locker' ? '📦 InPost locker' : ''}
-          ${j.delivery?.method === 'inpost_doorstep' ? '📦 InPost doorstep' : ''}
-          ${j.delivery?.method === 'rm_tracked48' ? '📦 Royal Mail Tracked 48' : ''}
-          ${j.delivery?.method === 'rm_large_letter' ? '✉️ Royal Mail Large Letter' : ''}
-          ${lockHtml}${addrHtml}
-          <div style="color:#e8ecf1;margin:10px 0 4px"><b>Payment</b></div>
-          ${j.payment === 'payment_link' ? '💳 Payment link' : ''}
-          ${j.payment === 'bank_transfer' ? '🏦 Bank transfer' : ''}
-          ${j.payment === 'cash' ? '💵 Cash on collection' : ''}
-          ${orderedOn ? `<div style="margin-top:6px">🗓 Ordered ${orderedOn}</div>` : ''}
-        </div>
-
-        ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
-        ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
-          ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
-        ${dispatched && tr.estimated_arrival && !delivered ? `
-          <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
-          ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
-        ${claimDue ? `<button class="btn btn-ghost" id="raiseClaimBtn">📕 Raise a non-delivery claim</button><span id="claimNote" class="muted"></span>` : ''}
-      </div>`;
-
-    $('raiseClaimBtn')?.addEventListener('click', async () => {
-      const rr = await fetch(`${API}/api/support/claim`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ref, email }),
-      });
-      if (rr.ok) doTrack();
-      else $('claimNote') && ($('claimNote').textContent = (await rr.json()).detail || 'failed');
-    });
-  } catch (e) {
-    out.innerHTML = `<div class="error-box">⚠ ${e.message}</div>`;
   }
+
+  if (!entries.size) {
+    $('pageTitle').textContent = 'Your orders';
+    box.innerHTML = `
+      <div class="panel">
+        <p>No orders on this device or account yet.</p>
+        <p class="muted">After ordering you'll get an MST- reference by email — this page lists every order you place,
+        and confirmation emails link straight back here.</p>
+        <a class="btn btn-primary" href="https://print.mstools.me/">Start an order</a>
+      </div>`;
+    return;
+  }
+
+  $('pageTitle').textContent = 'Your orders';
+  const cards = [];
+  for (const [ref, email] of entries) {
+    let o = null;
+    try { o = await (await fetch(`${API}/api/track?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(email)}`)).json(); } catch {}
+    if (!o || o.detail) continue;
+    cards.push(orderCardHtml(o, email));
+  }
+  box.innerHTML = `<div class="order-card-list">${cards.join('')}</div>`;
+  box.querySelectorAll('[data-ref]').forEach((el) =>
+    el.addEventListener('click', () => showDetail(el.dataset.ref, el.dataset.email)));
 }
+
+function orderCardHtml(o, email) {
+  const idx = FLOW.indexOf(o.status === 'pending_verification' ? 'received' : o.status);
+  const steps = FLOW.map((s, i) =>
+    `<span class="tstep ${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}" style="padding:.1rem .55rem;border-radius:999px;border:1px solid ${i <= idx ? '#ff6a2b' : '#2a323d'};color:${i <= idx ? '#ff6a2b' : '#8b95a1'};font-size:.75rem">${s}</span>`).join(' ');
+  const unpaidOld = o.payment === 'payment_link' && !o.payment_link &&
+    (o.created || 0) < Date.now() / 1000 - 3 * 86400 &&
+    !['cancelled', 'paid', 'printing', 'dispatched', 'delivered'].includes(o.status);
+  return `
+    <div class="order-entry" data-ref="${o.reference}" data-email="${email}">
+      <strong>${o.reference}</strong>
+      <span class="badge ${o.status}">${o.status.replace(/_/g, ' ')}</span>
+      ${unpaidOld ? '<span class="badge cancelled">⏰ unpaid</span>' : ''}
+      <span class="muted">${o.items?.map((i) => i.model).join(', ') || ''}</span>
+      <span style="margin-left:auto;color:#ffa02b;font-weight:800">£${(o.totals?.total ?? 0).toFixed(2)}</span>
+      <span class="btn btn-ghost" style="padding:.3rem .8rem">Track ›</span>
+    </div>`;
+}
+
+// ---------- detail view ----------
+async function showDetail(ref, email) {
+  const box = $('content');
+  $('pageTitle').textContent = `Order ${ref}`;
+  box.innerHTML = '<p class="muted">Loading…</p>';
+  let j;
+  try {
+    j = await (await fetch(`${API}/api/track?ref=${encodeURIComponent(ref)}&email=${encodeURIComponent(email)}`)).json();
+    if (j.detail) throw new Error(j.detail);
+  } catch (e) {
+    box.innerHTML = `<div class="error-box">⚠ ${e.message}</div>
+      <button class="btn btn-ghost" onclick="showList()">‹ Back to your orders</button>`;
+    return;
+  }
+
+  const tr = j.tracking || {};
+  const dispatched = j.status === 'dispatched';
+  const delivered = j.status === 'delivered';
+  const dmethod = j.delivery?.method || '';
+  const untracked = dmethod === 'rm_large_letter';
+  const channelNames = {
+    rm_large_letter: 'Royal Mail Large Letter',
+    rm_tracked48: 'Royal Mail Tracked 48',
+    inpost_locker: 'InPost Locker',
+    inpost_doorstep: 'InPost Doorstep',
+    collection: 'Local collection',
+  };
+  const channelLabel = channelNames[dmethod] || dmethod;
+  const items = j.items.map((i) => `<div class="inside-item">› ${i.model} × ${i.qty}</div>`).join('');
+  const idx = FLOW.indexOf(j.status === 'pending_verification' ? 'received' : j.status);
+  const steps = FLOW.map((s, i) =>
+    `<span class="tstep ${i < idx ? 'done' : ''} ${i === idx ? 'now' : ''}">${s}</span>`).join('<span class="tarrow">›</span>');
+
+  // hero (ring colours: green >3d, orange >1d, red <1d)
+  let hero = '';
+  if (tr.claim_raised) {
+    hero = `<div class="hero-status red"><span class="big-badge red">1</span>
+      <div>You've raised a claim for non-delivery.<br>We're giving your courier some more time.</div></div>`;
+  } else if (delivered) {
+    hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
+      <div>Delivered — enjoy your print!</div></div>`;
+  } else if (dispatched && tr.days_until_arrival != null) {
+    const d = tr.days_until_arrival;
+    hero = d >= 0
+      ? `<div class="hero-status"><span class="big-badge ${ringCls(d)}">${d}</span>
+         <div>${daysWord(d)} until your order is meant to be arriving.</div></div>`
+      : `<div class="hero-status red"><span class="big-badge red">!</span>
+         <div>This order is past its estimated arrival. Raise a claim below — photos help.</div></div>`;
+  } else if (j.payment === 'payment_link' && !j.payment_link) {
+    const created = j.created || 0;
+    const daysLeft = Math.max(0, Math.ceil(((created + 3 * 86400) - Date.now() / 1000) / 86400));
+    hero = `<div class="hero-status"><span class="big-badge ${ringCls(daysLeft)}">${daysLeft}</span>
+      <div><strong>Order Awaiting Payment.</strong> ${daysWord(Math.max(1, daysLeft))} left to pay from the link we email you — after that the order may be cancelled.</div></div>`;
+  } else if (j.payment === 'payment_link' && j.payment_link) {
+    hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+      <div><strong>Order Awaiting Payment Confirmation.</strong> We check the payment landed, then start printing.</div></div>`;
+  } else if (j.status === 'pending_verification') {
+    hero = `<div class="hero-status orange"><span class="big-badge orange">?</span>
+      <div><strong>Order Awaiting Payment Confirmation.</strong> We verify known customers before cash/collection orders — this one's in that queue.</div></div>`;
+  } else if (j.status === 'received' && j.payment === 'bank_transfer') {
+    hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+      <div><strong>Order Awaiting Payment Confirmation.</strong> Pay by bank transfer using the details in your confirmation email — we check and start printing.</div></div>`;
+  } else if (j.status === 'received' && j.payment === 'payment_link') {
+    hero = `<div class="hero-status orange"><span class="big-badge orange">⏳</span>
+      <div><strong>Order Awaiting Payment.</strong> Use the payment link below — we start printing once it's paid.</div></div>`;
+  } else if (j.status === 'paid') {
+    hero = `<div class="hero-status green"><span class="big-badge green">💸</span>
+      <div>Payment confirmed — your order is joining the print queue.</div></div>`;
+  } else if (j.status === 'printing') {
+    hero = `<div class="hero-status orange"><span class="big-badge orange">🖨</span>
+      <div>Printing now — we'll email you the moment it's dispatched.</div></div>`;
+  }
+
+  const payDetails = j.payment_link
+    ? `<div style="margin:.8rem 0"><a href="${j.payment_link}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:.5rem 1.4rem">💳 Pay this order ↗</a></div>`
+    : j.payment === 'bank_transfer'
+    ? `<div class="muted" style="margin:.8rem 0">🏦 Pay by bank transfer — details are in your confirmation email.</div>`
+    : j.payment === 'cash'
+    ? `<div class="muted" style="margin:.8rem 0">💵 Pay cash when you collect.</div>`
+    : '';
+
+  const claimDue = dispatched && !tr.claim_raised && !delivered &&
+    (tr.claim_after_ts ? Date.now() / 1000 >= tr.claim_after_ts : false);
+
+  const addr = j.delivery?.address;
+  const addrHtml = addr ? `<br>📍 ${addr.line1}${addr.line2 ? ', ' + addr.line2 : ''}, ${addr.city} ${addr.postcode}` : '';
+  const lockHtml = j.delivery?.locker ? `<br>📍 InPost locker: ${j.delivery.locker.name} — ${j.delivery.locker.address}` : '';
+  const orderedOn = j.created ? new Date(j.created * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+
+  box.innerHTML = `
+    <div class="order-ok track-card">
+      ${hero}
+      <div class="timeline">${steps}</div>
+      ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number on this service.</p>' : ''}
+      ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
+        ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
+      <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
+      <div class="inside-list">${items}</div>
+      <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${channelLabel} · Payment: ${j.payment}</p>
+      ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
+      ${dispatched && tr.estimated_arrival && !delivered ? `
+        <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
+        ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
+      ${claimDue ? `<button class="btn btn-ghost" id="raiseClaimBtn">📕 Raise a non-delivery claim</button><span id="claimNote" class="muted"></span>` : ''}
+      <div style="margin-top:.8rem"><button class="btn btn-ghost" onclick="showList()">‹ Your orders</button></div>
+    </div>`;
+
+  $('raiseClaimBtn')?.addEventListener('click', async () => {
+    const rr = await fetch(`${API}/api/support/claim`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref, email }),
+    });
+    if (rr.ok) showDetail(ref, email);
+    else $('claimNote') && ($('claimNote').textContent = (await rr.json()).detail || 'failed');
+  });
+}
+
+// ---------- entry ----------
+const pRef = new URLSearchParams(location.search).get('ref');
+const pEmail = new URLSearchParams(location.search).get('email');
+if (pRef && pEmail) showDetail(pRef, pEmail);
+else showList();
 </script>
 </body>
 </html>
