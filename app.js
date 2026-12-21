@@ -113,8 +113,6 @@ async function init() {
 
 function renderStatic() {
   const c = state.config;
-  $('whatsappLink').href = waLink(c.whatsapp_number, 'Hi! Can I get an access code for cash / collection orders?');
-  $('contactWhatsapp').href = waLink(c.whatsapp_number, 'Hi, I have a question about a 3D print order.');
   // discounts now live in the chatbot + checkout; contact via chat only
 }
 function waLink(num, text) {
@@ -795,9 +793,8 @@ function runChatAction(opt) {
     return;
   }
   if (opt.action === 'locker') { openLockerPicker(); return; }
-  if (opt.action === 'human') {
-    chatAdd(`Someone real is faster than me 🙂 — WhatsApp us and we'll reply same day.<br>
-      <a class="btn btn-ghost" target="_blank" rel="noopener" href="${waLink(state.config.whatsapp_number, 'Hi, I need help — (sent from the website chat)')}">💬 Open WhatsApp</a>`);
+  if (opt.action === 'human' || opt.action === 'ticket_code') {
+    openTicketForm(opt.action === 'ticket_code' ? 'access_code' : 'general');
     return;
   }
   if (opt.action === 'ticket' || opt.action === 'ticket_damaged') {
@@ -824,7 +821,7 @@ function openTicketForm(topic = 'general') {
     <div class="chat-ticket" id="ticketForm">
       <input type="text" id="tkRef" placeholder="Order ref (optional, e.g. ${knownRef || 'MST-XXXXXX'})" value="${knownRef}">
       ${knownEmail ? '' : '<input type="email" id="tkEmail" placeholder="Your email">'}
-      <textarea id="tkMsg" rows="3" placeholder="${topic === 'damaged' ? 'What arrived damaged?' : 'How can we help?'}"></textarea>
+      <textarea id="tkMsg" rows="3" placeholder="${topic === 'damaged' ? 'What arrived damaged? Photos below are essential (courier insurance).' : topic === 'access_code' ? 'Tell us which collection order this is for (ref).' : 'How can we help?'}"></textarea>
       ${topic === 'damaged' ? '<input type="file" id="tkPhoto" accept="image/*" multiple>' : ''}
       <div style="display:flex;gap:.4rem">
         <button class="btn btn-primary" id="tkSubmit">Send ticket</button>

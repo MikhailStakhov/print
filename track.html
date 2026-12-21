@@ -6,7 +6,7 @@
 <title>Track your order — MS Tools</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  .track-wrap { max-width: 640px; margin: 0 auto; padding: 2.5rem 1.2rem 4rem; }
+  .track-wrap { max-width: 1000px; margin: 0 auto; padding: 2.5rem 1.2rem 4rem; }
   .track-back { display: inline-block; margin-bottom: 1rem; color: var(--muted); text-decoration: none; font-weight: 600; }
   .track-back:hover { color: var(--text); }
 </style>
@@ -24,8 +24,7 @@
     <div id="trackResult" class="hidden"></div>
   </div>
 
-  <p class="muted">Need help with this order? Message us on
-    <a id="waHelp" href="#" target="_blank" rel="noopener">WhatsApp</a> — or use the chat on the main site.</p>
+  <p class="muted">Need help with this order? Use the chat on the main site — tickets are answered by email.</p>
 </div>
 
 <script>
@@ -42,8 +41,6 @@ $('trackBtn').addEventListener('click', doTrack);
 [$('trackRef'), $('trackEmail')].forEach((inp) =>
   inp.addEventListener('keydown', (e) => e.key === 'Enter' && doTrack()));
 
-const wa = params.get('wa');
-if (wa) $('waHelp').href = `https://wa.me/${wa.replace(/\D/g, '')}`;
 
 const daysWord = (d) => d === 1 ? 'One day' : d + ' days';
 const ringCls = (days) => days > 3 ? 'green' : days > 1 ? 'orange' : 'red';
@@ -67,7 +64,16 @@ async function doTrack() {
     const tr = j.tracking || {};
     const dispatched = j.status === 'dispatched';
     const delivered = j.status === 'delivered';
-    const untracked = (j.delivery?.method || j.delivery) === 'rm_large_letter';
+    const dmethod = j.delivery?.method || j.delivery || '';
+    const channelNames = {
+      rm_large_letter: 'Royal Mail Large Letter',
+      rm_tracked48: 'Royal Mail Tracked 48',
+      inpost_locker: 'InPost Locker',
+      inpost_doorstep: 'InPost Doorstep',
+      collection: 'Local collection',
+    };
+    const channelLabel = channelNames[dmethod] || dmethod;
+    const untracked = dmethod === 'rm_large_letter';
 
     // hero: countdown / claim / payment states (ring: green >3d, orange >1d, red <1d)
     let hero = '';
@@ -154,7 +160,7 @@ async function doTrack() {
           <table style="width:100%;border-collapse:collapse;font-size:.92rem">
             <tr><td colspan="3" style="padding:10px 0 2px;color:#8b95a1;font-size:12px;letter-spacing:1px">WHAT'S INSIDE</td></tr>
             ${itemRows}
-            <tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Postage (${j.delivery?.method === 'collection' ? 'collection' : j.delivery?.method})</td>
+            <tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Postage (${channelLabel})</td>
                 <td style="padding:4px 0;text-align:right;color:${(j.totals.shipping || 0) === 0 ? '#3ecf6f' : '#e8ecf1'}">${shipHtml}</td></tr>
             ${(j.totals.discount || 0) > 0 ? `<tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Discount</td><td style="padding:4px 0;text-align:right;color:#3ecf6f">−£${j.totals.discount.toFixed(2)}</td></tr>` : ''}
             <tr><td colspan="2" style="padding:10px 0 4px;font-weight:800;color:#e8ecf1">Total</td><td style="padding:10px 0 4px;text-align:right;font-weight:800;font-size:16px;color:#ffa02b">£${(j.totals.total || 0).toFixed(2)}</td></tr>

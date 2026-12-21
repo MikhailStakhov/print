@@ -27,7 +27,7 @@ export const TREES = {
       text: "We stock PLA, PLA+ and PETG from partner makers — the picker shows live stock and the exact price to print <em>your</em> model, and the preview recolours as you choose.",
       options: [
         { label: "Which is strongest?", text: "PETG for load-bearing/outdoor parts, PLA+ for everything general. Need heat resistance (car interior, hot environments)? That's a special order — ask us." },
-        { label: "Can you source a specific brand/colour?", text: "Yes — WhatsApp us what you need and we'll quote it as a partner order. Usually a couple of days to stock." },
+        { label: "Can you source a specific brand/colour?", text: "Yes — open a ticket with the brand/colour and we'll quote it as a partner order. Usually a couple of days to stock." },
         { label: "Is it really that filament?", text: "Yes — you pick the exact spool from the list, and we print with it. No substitutions without asking you." },
         { label: "Topics", next: "start" },
       ],
@@ -37,7 +37,7 @@ export const TREES = {
       options: [
         { label: "Why is my model expensive?", text: "Solid, large models use the most material. If it's decorative, we can print at lower infill — mention it when ordering and we'll adjust the quote." },
         { label: "Discounts?", text: "Collecting in person gets you a collection discount (pay cash or bank transfer) — referral codes stack too. £10/£25 spend unlocks free delivery." },
-        { label: "Bulk orders (5+ copies)", text: "Message us on WhatsApp with the model — bulk repeats get a manual discount." },
+        { label: "Bulk orders (5+ copies)", text: "Open a ticket with the model — bulk repeats get a manual discount." },
         { label: "Topics", next: "start" },
       ],
     },
@@ -61,7 +61,7 @@ export const TREES = {
       ],
     },
     not_arrived: {
-      text: "Check the tracking link on your tracking page first — Tracked 48 & InPost are tracked. Past the estimated arrival date? WhatsApp us with your reference and we'll chase, resend or refund. Formal non-delivery claims: 10 days after dispatch (Royal Mail) / 7 days (InPost).",
+      text: "Check the tracking link on your tracking page first — Tracked 48 & InPost are tracked. Past the estimated arrival date? Raise a claim below or open a ticket with your reference — we'll chase, resend or refund. Formal non-delivery claims: 10 days after dispatch (Royal Mail) / 7 days (InPost).",
       options: [
         { label: "🔎 Open my tracking", action: "track" },
         { label: "📎 Raise a non-delivery claim", action: "claim" },
@@ -92,7 +92,7 @@ export const TREES = {
       ],
     },
     other: {
-      text: "For anything else, WhatsApp or email us — a human replies, usually same day.",
+      text: "For anything else, open a ticket — a human replies, usually same day.",
       options: [
         { label: "Open a support ticket", action: "ticket" },
         { label: "Topics", next: "start" },
@@ -119,7 +119,7 @@ export const TREES = {
     delivery: {
       text: "Locker/Doorstep tab: Royal Mail Large Letter (light orders < £10), Tracked 48, InPost locker & doorstep. £10+/£25+ spend ships FREE. Local collection is in Custom Solutions.",
       options: [
-        { label: "What's Custom Solutions?", text: "Cash payment and local collection — gated to known customers (work email or WhatsApp code) since we meet in person." },
+        { label: "What's Custom Solutions?", text: "Cash payment and local collection — gated to known customers (work email or access code) since we meet in person." },
         { label: "Back", next: "start" },
       ],
     },
@@ -128,9 +128,9 @@ export const TREES = {
       options: [{ label: "Back", next: "start" }],
     },
     verify: {
-      text: "Cash & collection are for known customers. Use your <b>@perse.co.uk</b> work email (instant), or get an access code from us on WhatsApp. Your phone number works too — we give you the code.",
+      text: "Cash & collection are for known customers. Use your <b>@perse.co.uk</b> work email (instant), or request an access code below — we'll send one to your email.",
       options: [
-        { label: "💬 Get a code on WhatsApp", action: "human" },
+        { label: "📩 Request an access code", action: "ticket_code" },
         { label: "Back", next: "start" },
       ],
     },
@@ -143,7 +143,7 @@ export const TREES = {
       ],
     },
     other: {
-      text: "WhatsApp or email us — a human will reply.",
+      text: "Open a ticket — a human replies, usually same day.",
       options: [
         { label: "Open a support ticket", action: "ticket" },
         { label: "Back", next: "start" },
@@ -179,7 +179,7 @@ export const TREES = {
       options: [{ label: "Back", next: "start" }],
     },
     other: {
-      text: "Message us on WhatsApp — a human will reply.",
+      text: "Open a ticket — a human replies, usually same day.",
       options: [
         { label: "Open a support ticket", action: "ticket" },
         { label: "Back", next: "start" },
@@ -242,9 +242,9 @@ export const EXTRA_NODES = {
     options: [{ label: "Topics", next: "start" }],
   },
   code: {
-    text: "Access codes are for known customers (cash & collection). Message us on WhatsApp and we'll verify you — or if your email ends in @perse.co.uk it verifies automatically.",
+    text: "Access codes are for known customers (cash & collection). Open a ticket with your email and we'll verify you and send a code — or if your email ends in @perse.co.uk it verifies automatically.",
     options: [
-      { label: "💬 Get a code on WhatsApp", action: "human" },
+      { label: "📩 Request an access code", action: "ticket_code" },
       { label: "Topics", next: "start" },
     ],
   },
