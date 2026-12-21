@@ -67,7 +67,7 @@ async function doTrack() {
     const tr = j.tracking || {};
     const dispatched = j.status === 'dispatched';
     const delivered = j.status === 'delivered';
-    const untracked = j.delivery === 'rm_large_letter';
+    const untracked = (j.delivery?.method || j.delivery) === 'rm_large_letter';
 
     // hero: countdown / claim / payment states (ring: green >3d, orange >1d, red <1d)
     let hero = '';
@@ -113,17 +113,72 @@ async function doTrack() {
     const claimDue = dispatched && !tr.claim_raised && !delivered &&
       (tr.claim_after_ts ? Date.now() / 1000 >= tr.claim_after_ts : false);
 
+    // filament colours/names for the item list
+    let filMap = {};
+    try {
+      const c = await (await fetch(`${API}/api/config`)).json();
+      c.filaments.forEach((f) => filMap[f.id] = f);
+    } catch {}
+
+    const itemRows = j.items.map((i) => {
+      const f = filMap[i.filamentId] || {};
+      const dot = Array.isArray(f.colors) && f.colors.length > 1
+        ? `background:linear-gradient(135deg, ${f.colors.join(',')})`
+        : `background:${f.color || '#8b95a1'}`;
+      return `<tr>
+        <td style="padding:6px 0"><span class="dot" style="${dot}"></span> ${i.model}</td>
+        <td style="padding:6px 0;color:#8b95a1">${f.name || i.filamentId} × ${i.qty}
+          ${i.print_opts ? `<br><small style="color:#5a6570">${i.print_opts.quality} · ${Math.round(i.print_opts.infill * 100)}% infill · ~${Math.round(i.grams)}g</small>` : ''}</td>
+        <td style="padding:6px 0;text-align:right;color:#ffa02b">£${(i.unit * i.qty).toFixed(2)}</td>
+      </tr>`;
+    }).join('');
+
+    const addr = j.delivery?.address;
+    const addrHtml = addr
+      ? `<br>📍 ${addr.line1}${addr.line2 ? ', ' + addr.line2 : ''}, ${addr.city} ${addr.postcode}`
+      : '';
+    const lockHtml = j.delivery?.locker
+      ? `<br>📍 InPost locker: ${j.delivery.locker.name} — ${j.delivery.locker.address}`
+      : '';
+    const orderedOn = j.created ? new Date(j.created * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    const shipHtml = (j.totals.shipping || 0) === 0
+      ? '<span style="color:#3ecf6f;font-weight:bold">FREE</span>'
+      : `£${(j.totals.shipping || 0).toFixed(2)}`;
+
     out.innerHTML = `
       <div class="order-ok track-card">
         ${hero}
         <div class="timeline">${steps}</div>
-        ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number on this service.</p>' : ''}
+
+        <div style="background:#151a21;border-radius:10px;padding:4px 14px;margin:14px 0">
+          <table style="width:100%;border-collapse:collapse;font-size:.92rem">
+            <tr><td colspan="3" style="padding:10px 0 2px;color:#8b95a1;font-size:12px;letter-spacing:1px">WHAT'S INSIDE</td></tr>
+            ${itemRows}
+            <tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Postage (${j.delivery?.method === 'collection' ? 'collection' : j.delivery?.method})</td>
+                <td style="padding:4px 0;text-align:right;color:${(j.totals.shipping || 0) === 0 ? '#3ecf6f' : '#e8ecf1'}">${shipHtml}</td></tr>
+            ${(j.totals.discount || 0) > 0 ? `<tr><td colspan="2" style="padding:4px 0;color:#8b95a1">Discount</td><td style="padding:4px 0;text-align:right;color:#3ecf6f">−£${j.totals.discount.toFixed(2)}</td></tr>` : ''}
+            <tr><td colspan="2" style="padding:10px 0 4px;font-weight:800;color:#e8ecf1">Total</td><td style="padding:10px 0 4px;text-align:right;font-weight:800;font-size:16px;color:#ffa02b">£${(j.totals.total || 0).toFixed(2)}</td></tr>
+          </table>
+        </div>
+
+        <div style="background:#151a21;border-radius:10px;padding:12px 14px;margin:14px 0;font-size:.92rem;color:#8b95a1">
+          <div style="color:#e8ecf1;margin-bottom:6px"><b>Delivery</b></div>
+          ${j.delivery?.method === 'collection' ? '🚶 Local collection — we’ll arrange a time with you' : ''}
+          ${j.delivery?.method === 'inpost_locker' ? '📦 InPost locker' : ''}
+          ${j.delivery?.method === 'inpost_doorstep' ? '📦 InPost doorstep' : ''}
+          ${j.delivery?.method === 'rm_tracked48' ? '📦 Royal Mail Tracked 48' : ''}
+          ${j.delivery?.method === 'rm_large_letter' ? '✉️ Royal Mail Large Letter' : ''}
+          ${lockHtml}${addrHtml}
+          <div style="color:#e8ecf1;margin:10px 0 4px"><b>Payment</b></div>
+          ${j.payment === 'payment_link' ? '💳 Payment link' : ''}
+          ${j.payment === 'bank_transfer' ? '🏦 Bank transfer' : ''}
+          ${j.payment === 'cash' ? '💵 Cash on collection' : ''}
+          ${orderedOn ? `<div style="margin-top:6px">🗓 Ordered ${orderedOn}</div>` : ''}
+        </div>
+
+        ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
         ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
           ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
-        <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
-        <div class="inside-list">${items}</div>
-        <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${j.delivery} · Payment: ${j.payment}</p>
-        ${j.status === 'pending_verification' ? '<p>⚠ awaiting manual verification — we\'ll confirm or cancel.</p>' : ''}
         ${dispatched && tr.estimated_arrival && !delivered ? `
           <p class="muted">Estimated arrival: <strong>${tr.estimated_arrival}</strong>
           ${tr.raise_issue_after ? `· non-delivery claims accepted after ${tr.raise_issue_after}` : ''}</p>` : ''}
