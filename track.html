@@ -197,7 +197,10 @@ async function showDetail(ref, email) {
       <div class="timeline">${steps}</div>
       ${untracked && dispatched ? '<p class="muted">📮 Sent via untracked post (Large Letter) — no tracking number on this service.</p>' : ''}
       ${dispatched && tr.tracking_code ? `<p>📦 Tracking: <code>${tr.tracking_code}</code>
-        ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>` : ''}
+        ${tr.track_url ? `· <a href="${tr.track_url}" target="_blank" rel="noopener">carrier tracking ↗</a>` : ''}</p>
+      <iframe src="https://parcelsapp.com/widget?autoHeight=0&theme=dark&accent=%23ff6a2b&autoTrack=1&trackingNumber=${encodeURIComponent(tr.tracking_code)}&lang=en"
+        title="Parcel tracking" loading="lazy"
+        style="width:100%;height:320px;border:1px solid #2a323d;border-radius:10px;background:#0e1116"></iframe>` : ''}
       <h4 style="margin:.8rem 0 .2rem">What's inside:</h4>
       <div class="inside-list">${items}</div>
       <p>Total: £${j.totals.total?.toFixed(2)} · Delivery: ${channelLabel} · Payment: ${j.payment}</p>
