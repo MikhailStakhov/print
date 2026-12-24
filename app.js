@@ -612,22 +612,54 @@ function updateGate() {
 async function verifyGate() {
   const email = $('gateEmail').value.trim().toLowerCase();
   const code = $('gateCode').value.trim();
-  const domains = state.config.trusted_domains || [];
+  const instant = state.config.instant_domains || [];
+  const trusted = state.config.trusted_domains || [];
   const dom = email.includes('@') ? email.split('@')[1] : null;
-  if (dom && domains.some((d) => dom === d.toLowerCase())) {
+  if (dom && instant.some((d) => dom === d.toLowerCase())) {
     state.gate = { verified: true, email };
     $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
     return;
   }
-  // a referral partner's own email domain verifies their colleagues and credits the partner
+  // trusted (non-instant) domains: prove mailbox ownership with an emailed code
+  if (dom && trusted.some((d) => dom === d.toLowerCase())) {
+    if (!emailCode) {
+      await sendEmailCode(email);
+      $('gateStatus').innerHTML = `<span style="color:var(--accent-2)">📧 Code sent to ${email} — enter it above to verify</span>`;
+      return;
+    }
+    const res = await fetch(`${API}/api/auth/email-code/verify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code: emailCode }),
+    });
+    if (res.ok) {
+      state.gate = { verified: true, email, email_code_verified: true };
+      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
+      return;
+    }
+    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
+    return;
+  }
+  // partner domains: emailed code too (credits the partner)
   const partner = (state.config.referral_partners || []).find((p) => {
     const pd = (p.email || '').split('@')[1];
     return pd && dom && dom === pd.toLowerCase();
   });
   if (dom && partner) {
-    state.gate = { verified: true, email, partner: partner.code };
-    $('gateStatus').innerHTML =
-      `<span style="color:var(--good)">✔ ${email} verified via ${partner.name} (${partner.code})</span>`;
+    if (!emailCode) {
+      await sendEmailCode(email);
+      $('gateStatus').innerHTML = `<span style="color:var(--accent-2)">📧 Code sent to ${email} — enter it above to verify</span>`;
+      return;
+    }
+    const res = await fetch(`${API}/api/auth/email-code/verify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code: emailCode }),
+    });
+    if (res.ok) {
+      state.gate = { verified: true, email, partner: partner.code };
+      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified via ${partner.name} (${partner.code})</span>`;
+      return;
+    }
+    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
     return;
   }
   // emailed verification code — proves ownership of any email
