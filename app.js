@@ -300,11 +300,9 @@ function renderFilaments() {
       </span>
       <span class="fil-price">${price !== null && fit.fits
         ? (() => {
-            const collF = state.config.pricing.collection_price_factor ?? 1;
-            const coll = price * collF;
-            const collTxt = coll < state.config.pricing.min_charge
-              ? `£${state.config.pricing.min_charge.toFixed(2)} (min)` : `£${coll.toFixed(2)}`;
-            return `£${price.toFixed(2)} delivered · ${collTxt} collect`;
+            const collPerKg = f.collection_price_per_kg || f.price_per_kg * (state.config.pricing.collection_price_factor ?? 1);
+            const coll = Math.max(state.config.pricing.min_charge, (q.grams / 1000) * collPerKg * state.config.pricing.margin);
+            return `£${price.toFixed(2)} delivered · £${coll.toFixed(2)} collect`;
           })()
         : '—'}</span>
     </label>`;
@@ -336,6 +334,7 @@ function addToCart() {
     filamentId: f.id,
     qty: 1,
     unit: unitPrice(f, q),
+    unit_collection: unitPrice(f, q, true),
     grams: q.grams,
     hours: q.hours,
     size: q.size_class,
@@ -359,9 +358,12 @@ function methodAvailable(m, size, items, packedGrams) {
 
 function cartMath() {
   const c = state.config;
-  // per-channel pricing: collection orders cost less to serve → priced lower directly
-  const collFactor = state.shipMethod === 'collection' ? (c.pricing.collection_price_factor ?? 1) : 1;
-  const items = state.cart.reduce((s, i) => s + i.unit * i.qty, 0) * collFactor;
+  // per-channel pricing: collection orders use each filament's collection price (no min-charge floor)
+  const collection = state.shipMethod === 'collection';
+  const items = state.cart.reduce((s, i) => {
+    const u = (collection && i.unit_collection) ? i.unit_collection : i.unit;
+    return s + u * i.qty;
+  }, 0);
   const size = state.cart.some((i) => i.size === 'medium') ? 'medium' : 'small';
   const packedGrams = state.cart.reduce((s, i) => s + i.grams * i.qty, 0)
     * (1 + c.packing_weight_fraction);

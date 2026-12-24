@@ -728,7 +728,16 @@ function bindFilamentInputs() {
     inp.addEventListener('change', () => {
       const f = shopConfig.filaments[+inp.dataset.i];
       const k = inp.dataset.f;
-      f[k] = k === 'enabled' ? inp.checked : k === 'price_per_kg' ? +inp.value : inp.value;
+      if (k === 'colors_csv') {
+        const cols = inp.value.split(',').map((x) => x.trim()).filter(Boolean);
+        f.colors = cols.length > 1 ? cols : undefined;
+        f.color = f.colors ? f.colors[0] : f.color;
+        renderFilaments();
+        return;
+      }
+      f[k] = k === 'enabled' ? inp.checked
+        : (k === 'price_per_kg' || k === 'collection_price_per_kg') ? (+inp.value || undefined)
+        : inp.value;
     }));
 }
 
