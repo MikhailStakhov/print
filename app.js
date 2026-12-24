@@ -260,9 +260,11 @@ function effectiveQuote() {
   return { ...q, grams, hours };
 }
 
-function unitPrice(fil, q) {
+function unitPrice(fil, q, collection = false) {
   const p = state.config.pricing;
-  return Math.max(p.min_charge, (q.grams / 1000) * fil.price_per_kg * p.margin);
+  const raw = (q.grams / 1000) * fil.price_per_kg * p.margin * (collection ? (p.collection_price_factor ?? 1) : 1);
+  // £3 min charge only on delivered orders — collection prints run in batch
+  return collection ? raw : Math.max(p.min_charge, raw);
 }
 function fitsSellerPrinters(sellerName, dims) {
   const printers = state.config.sellers?.[sellerName]?.printers || [];
@@ -298,8 +300,10 @@ function renderFilaments() {
       <span class="fil-price">${price !== null && fit.fits
         ? (() => {
             const collF = state.config.pricing.collection_price_factor ?? 1;
-            const coll = Math.max(state.config.pricing.min_charge, price * collF);
-            return `£${price.toFixed(2)} delivered · £${coll.toFixed(2)} collect`;
+            const coll = price * collF;
+            const collTxt = coll < state.config.pricing.min_charge
+              ? `£${state.config.pricing.min_charge.toFixed(2)} (min)` : `£${coll.toFixed(2)}`;
+            return `£${price.toFixed(2)} delivered · ${collTxt} collect`;
           })()
         : '—'}</span>
     </label>`;

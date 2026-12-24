@@ -33,7 +33,7 @@ export const TREES = {
       ],
     },
     pricing: {
-      text: "Price = <b>grams used × filament price</b>, minimum £3 per print. It's automatic from your model's volume — the quote shows the grams so nothing is hidden.",
+      text: "Price = <b>grams used × filament price</b>, £3 minimum on delivered orders. It's automatic from your model's volume — the quote shows the grams so nothing is hidden.",
       options: [
         { label: "Why is my model expensive?", text: "Solid, large models use the most material. If it's decorative, we can print at lower infill — mention it when ordering and we'll adjust the quote." },
         { label: "Discounts?", text: "Collection orders are priced ~10% lower — no postage, no risk. Referral codes stack too. £10/£25 spend unlocks free delivery." },
@@ -265,7 +265,7 @@ export const EXTRA_NODES = {
     options: [{ label: "Topics", next: "start" }],
   },
   price: {
-    text: "Price = grams × filament price, £3 minimum, automatic from your model. Collection orders are priced lower, and referral codes bring it down further.",
+    text: "Price = grams × filament price, £3 minimum on delivered orders, automatic from your model. Collection orders are priced lower, and referral codes bring it down further.",
     options: [{ label: "Topics", next: "start" }],
   },
   printable: {
