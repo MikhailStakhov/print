@@ -295,7 +295,13 @@ function renderFilaments() {
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
         ${printerNote}${tooBig}
       </span>
-      <span class="fil-price">${price !== null && fit.fits ? `£${price.toFixed(2)} to print` : '—'}</span>
+      <span class="fil-price">${price !== null && fit.fits
+        ? (() => {
+            const collF = state.config.pricing.collection_price_factor ?? 1;
+            const coll = Math.max(state.config.pricing.min_charge, price * collF);
+            return `£${price.toFixed(2)} delivered · £${coll.toFixed(2)} collect`;
+          })()
+        : '—'}</span>
     </label>`;
   }).join('');
   $('filamentList').querySelectorAll('input[name=filament]').forEach((r) =>
@@ -348,7 +354,9 @@ function methodAvailable(m, size, items, packedGrams) {
 
 function cartMath() {
   const c = state.config;
-  const items = state.cart.reduce((s, i) => s + i.unit * i.qty, 0);
+  // per-channel pricing: collection orders cost less to serve → priced lower directly
+  const collFactor = state.shipMethod === 'collection' ? (c.pricing.collection_price_factor ?? 1) : 1;
+  const items = state.cart.reduce((s, i) => s + i.unit * i.qty, 0) * collFactor;
   const size = state.cart.some((i) => i.size === 'medium') ? 'medium' : 'small';
   const packedGrams = state.cart.reduce((s, i) => s + i.grams * i.qty, 0)
     * (1 + c.packing_weight_fraction);
@@ -392,10 +400,8 @@ function cartMath() {
     }
   }
 
-  // discounts: collection discount (any payment when collecting) + referral codes (cash) + partners
+  // referral codes: stack on collection orders (the lower collection price is built in)
   let disc = 0;
-  const cashPct = state.shipMethod === 'collection' ? (c.discounts.find((d) => d.cash_pct)?.cash_pct || 0) : 0;
-  disc += items * cashPct / 100;
   const ref = c.referrals.find((r) => r.code.toUpperCase() === state.referral.toUpperCase());
   const refPct = ref && state.shipMethod === 'collection' ? ref.pct : 0;
   if (refPct) disc += items * refPct / 100;
@@ -427,7 +433,7 @@ function cartMath() {
   const allFree = ok && groups.every((g) => g.sub >= g.th);
   const neededMore = groups.reduce((s, g) => s + Math.max(0, g.th - g.sub), 0);
   return {
-    items, size, packedGrams, maxDim, ship, shipNote, disc, gated, method, cashPct, refPct, ref,
+    items, size, packedGrams, maxDim, ship, shipNote, disc, gated, method, refPct, ref,
     partner, partnerPct, partnerCustomerPct,
     total: ok ? items + ship - disc : null,
     groups, allFree, neededMore,
@@ -547,9 +553,9 @@ function renderPayments() {
     && state.cart.every((i) => (sellersCfg[i.seller || 'MS Tools'] || {}).allow_cash === true);
   $('paymentList').innerHTML = [
     { id: 'payment_link', label: 'Payment link', desc: 'Anyone · we email you a secure link for the exact amount' },
-    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Alternative · details shown after ordering · collection orders get the collection discount' },
+    { id: 'bank_transfer', label: 'Bank transfer', desc: 'Alternative · details shown after ordering · collection orders priced lower' },
     { id: 'cash', label: 'Cash', desc: cashAllowed
-        ? 'On local collection · collection discount · referral codes stack'
+        ? 'On local collection · priced lower · referral codes stack'
         : 'Not available — cash is collection-only for sellers who accept it',
       disabled: !cashAllowed },
   ].map((p) => `<label class="opt-row ${p.disabled ? 'disabled' : ''}">

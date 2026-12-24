@@ -36,7 +36,7 @@ export const TREES = {
       text: "Price = <b>grams used × filament price</b>, minimum £3 per print. It's automatic from your model's volume — the quote shows the grams so nothing is hidden.",
       options: [
         { label: "Why is my model expensive?", text: "Solid, large models use the most material. If it's decorative, we can print at lower infill — mention it when ordering and we'll adjust the quote." },
-        { label: "Discounts?", text: "Collecting in person gets you a collection discount (pay cash or bank transfer) — referral codes stack too. £10/£25 spend unlocks free delivery." },
+        { label: "Discounts?", text: "Collection orders are priced ~10% lower — no postage, no risk. Referral codes stack too. £10/£25 spend unlocks free delivery." },
         { label: "Bulk orders (5+ copies)", text: "Open a ticket with the model — bulk repeats get a manual discount." },
         { label: "Topics", next: "start" },
       ],
@@ -106,7 +106,7 @@ export const TREES = {
       options: [
         { label: "💳 How do I pay?", next: "pay" },
         { label: "🚚 Delivery options explained", next: "delivery" },
-        { label: "🎁 Referral codes & collection discount", next: "referral" },
+        { label: "🎁 Referral codes & collection pricing", next: "referral" },
         { label: "🔐 Verification (cash/collection)", next: "verify" },
         { label: "Issues with an order I've made", next: "aftercare", needsOrder: true },
         { label: "Something else", next: "other" },
@@ -265,7 +265,7 @@ export const EXTRA_NODES = {
     options: [{ label: "Topics", next: "start" }],
   },
   price: {
-    text: "Price = grams × filament price, £3 minimum, automatic from your model. Collection discount + referral codes bring it down further.",
+    text: "Price = grams × filament price, £3 minimum, automatic from your model. Collection orders are priced lower, and referral codes bring it down further.",
     options: [{ label: "Topics", next: "start" }],
   },
   printable: {

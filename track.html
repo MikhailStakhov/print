@@ -180,7 +180,9 @@ async function showDetail(ref, email) {
     : j.payment === 'bank_transfer'
     ? `<div class="muted" style="margin:.8rem 0">🏦 Pay by bank transfer — details are in your confirmation email.</div>`
     : j.payment === 'cash'
-    ? `<div class="muted" style="margin:.8rem 0">💵 Pay cash when you collect.</div>`
+    ? `<div style="margin:.8rem 0">💵 Pay cash when you collect — or scan our QR in person:
+       <img src="/payment-qr.png" style="width:120px;border-radius:8px;border:1px solid #2a323d;display:block;margin-top:.4rem"
+         onerror="this.style.display='none'"></div>`
     : '';
 
   const claimDue = dispatched && !tr.claim_raised && !delivered &&

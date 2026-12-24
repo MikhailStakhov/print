@@ -100,6 +100,16 @@
       <button class="btn btn-primary" id="saveFilamentsBtn">Save filaments</button>
       <span id="filSaveNote" class="muted"></span>
       <div class="panel">
+        <h3>📸 Scan-to-pay QR (Revolut etc.)</h3>
+        <p class="muted">Upload a screenshot of your banking app's <b>receive-money QR</b>.
+        We decode it → customers can scan it in person on collection, and the decoded
+        link is set as your online payment method automatically.</p>
+        <input type="file" id="qrFile" accept="image/*" style="margin:.4rem 0">
+        <button class="btn btn-primary" id="qrUploadBtn">Upload & detect QR</button>
+        <span id="qrNote" class="muted"></span>
+        <div id="qrPreview" style="margin-top:.8rem"></div>
+      </div>
+      <div class="panel">
         <h3>🧮 Price-per-kg profit calculator</h3>
         <p class="muted">Work out what a filament should sell at, based on what it actually costs you to run.</p>
         <div class="quote-grid">
@@ -464,7 +474,40 @@ async function loadConfig() {
   renderShipping();
   renderPartners();
   renderSettings();
+  renderQrPreview();
 }
+
+/* ---- scan-to-pay QR upload ---- */
+async function renderQrPreview() {
+  try {
+    const c = await (await fetch(`${API}/api/config`)).json();
+    if (c.payment_qr) {
+      $('qrPreview').innerHTML = `<img src="${API}/payment-qr.png?x=${Date.now()}" style="width:140px;border-radius:8px;border:1px solid #2a323d"> <span class="muted">live — customers see this</span>`;
+    } else {
+      $('qrPreview').innerHTML = '<span class="muted">No QR uploaded yet.</span>';
+    }
+  } catch {}
+}
+
+$('qrUploadBtn').addEventListener('click', async () => {
+  const f = $('qrFile').files[0];
+  const note = $('qrNote');
+  if (!f) { note.textContent = 'Choose an image first.'; return; }
+  note.textContent = 'Decoding…';
+  const fd = new FormData();
+  fd.append('image', f);
+  try {
+    const r = await fetch(`${API}/api/admin/payment-qr`, {
+      method: 'POST', headers: headers(), body: fd,
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'Failed');
+    note.textContent = `✔ decoded: ${j.decoded.slice(0, 60)}${j.link_set ? ' → set as your payment link' : ''}`;
+    renderQrPreview();
+  } catch (e) {
+    note.textContent = '⚠ ' + e.message;
+  }
+});
 
 /* ============ settings tab ============ */
 function setV(id, v) { $(id).value = v ?? ''; }
