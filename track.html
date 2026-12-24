@@ -143,6 +143,9 @@ async function showDetail(ref, email) {
   } else if (delivered) {
     hero = `<div class="hero-status green"><span class="big-badge green">✓</span>
       <div>Delivered — enjoy your print!</div></div>`;
+  } else if (j.status === 'cancelled') {
+    hero = `<div class="hero-status red"><span class="big-badge red">✖</span>
+      <div><strong>Order Cancelled.</strong> If you paid by bank transfer, we'll refund it — no action needed unless we contact you. Questions? Open a ticket via the chat on the main site.</div></div>`;
   } else if (dispatched && tr.days_until_arrival != null) {
     const d = tr.days_until_arrival;
     hero = d >= 0
