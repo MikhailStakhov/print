@@ -82,6 +82,7 @@ async function init() {
   $('useLocationBtn').addEventListener('click', locateByGeo);
 
   $('verifyBtn').addEventListener('click', verifyGate);
+  $('emailCodeBtn').addEventListener('click', sendEmailCode);
   $('placeOrderBtn').addEventListener('click', placeOrder);
 
   // account
@@ -629,6 +630,21 @@ async function verifyGate() {
       `<span style="color:var(--good)">✔ ${email} verified via ${partner.name} (${partner.code})</span>`;
     return;
   }
+  // emailed verification code — proves ownership of any email
+  const emailCode = $('gateEmailCode') ? $('gateEmailCode').value.trim() : '';
+  if (email && emailCode) {
+    const res = await fetch(`${API}/api/auth/email-code/verify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code: emailCode }),
+    });
+    if (res.ok) {
+      state.gate = { verified: true, email, email_code_verified: true };
+      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
+      return;
+    }
+    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
+    return;
+  }
   if (code) {
     const res = await fetch(`${API}/api/auth/code`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -641,8 +657,23 @@ async function verifyGate() {
     }
     $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ invalid code</span>`;
   } else if (email) {
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ that email domain isn't on the trusted list — try a code or WhatsApp us</span>`;
+    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ that email domain isn't auto-trusted — email yourself a code above, or use an access code</span>`;
   }
+}
+
+async function sendEmailCode() {
+  const email = $('gateEmail').value.trim().toLowerCase();
+  const note = $('emailCodeNote');
+  if (!email.includes('@')) { note.textContent = 'Enter your email first.'; return; }
+  note.textContent = 'Sending…';
+  try {
+    const r = await fetch(`${API}/api/auth/email-code`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const j = await r.json();
+    note.textContent = r.ok ? '✔ code sent — check the inbox (and spam)' : `⚠ ${j.detail}`;
+  } catch (e) { note.textContent = '⚠ ' + e.message; }
 }
 
 /* ============ InPost locker picker (location-aware) ============ */
@@ -903,7 +934,7 @@ function chatFreeText(text) {
     if (hit) { chatNode = hit.node; renderChatNode(); return; }
     chatAdd(`I'm a small bot and didn't catch that 😅 Try keywords like <em>delivery, price, locker, track, damaged, cancel, referral</em> — or grab a human:`);
     chatOpts([
-      { label: '💬 WhatsApp a human', action: 'human' },
+      { label: '🎫 Open a ticket', action: 'ticket' },
       { label: 'Show topics', next: 'start' },
     ]);
   }, 450);
@@ -928,7 +959,7 @@ async function placeOrder() {
   const gated = state.payment === 'cash' || state.shipMethod === 'collection';
   if (gated && !state.gate.verified) {
     return alert('Custom solutions need verification first:\nuse a trusted work email (@' +
-      (state.config.trusted_domains || []).join(', @') + '), a partner email, or an access code from us.\nMessage us on WhatsApp to get one.');
+      (state.config.trusted_domains || []).join(', @') + '), a partner email, or an access code from us.\nRequest one via the chat.');
   }
 
   // address required for doorstep delivery; locker required for locker delivery

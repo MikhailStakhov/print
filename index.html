@@ -126,11 +126,13 @@
             <div id="customList"></div>
             <div id="gateBox" class="hidden">
               <h3>Verification required</h3>
-              <p class="muted">Custom solutions are for known customers. Verify with your work email,
-                or request an access code through the chat below.</p>
-              <label>Your work email
+              <p class="muted">Collection orders are for known customers. Verify you own your email —
+                we'll send a code to it instantly. Or use an access code we gave you.</p>
+              <label>Your email
                 <input type="email" id="gateEmail" placeholder="you@work-domain.co.uk">
               </label>
+              <button class="btn btn-ghost" id="emailCodeBtn">📧 Email me a verification code</button>
+              <span id="emailCodeNote" class="muted"></span>
               <p class="muted">— or —</p>
               <label>Access code (requested via chat)
                 <input type="text" id="gateCode" placeholder="e.g. AB12-CD34">
@@ -282,6 +284,6 @@
   <div class="chat-foot muted">Decision-tree help · open a ticket and we'll reply by email + here</div>
 </div>
 
-<script type="module" src="app.js?v=20261220c"></script>
+<script type="module" src="app.js?v=20261220d"></script>
 </body>
 </html>
