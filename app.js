@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { matchIntent, allNodes } from './chatbot.js';
 
 const API = window.API_BASE || 'https://api.mstools.me'; // backend on the Oracle VPS
@@ -142,7 +143,7 @@ function gotoStep(step) {
 
 /* ============ upload + quote ============ */
 async function handleFile(file) {
-  if (!/\.stl$/i.test(file.name)) return alert('Please upload an .stl file.');
+  if (!/\.(stl|3mf)$/i.test(file.name)) return alert('Please upload an .stl or .3mf file.');
   if (file.size > 80 * 1024 * 1024) return alert('File too large (max 80 MB).');
   state.fileName = file.name;
   state.files[file.name] = file;
@@ -151,7 +152,24 @@ async function handleFile(file) {
 
   const buf = await file.arrayBuffer();
   try {
-    const geo = new STLLoader().parse(buf);
+    let geo;
+    if (/\.3mf$/i.test(file.name)) {
+      const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js');
+      const group = new ThreeMFLoader().parse(buf);
+      const geos = [];
+      group.updateMatrixWorld(true);
+      group.traverse((obj) => {
+        if (obj.isMesh && obj.geometry) {
+          const g = obj.geometry.clone();
+          g.applyMatrix4(obj.matrixWorld);
+          geos.push(g);
+        }
+      });
+      if (!geos.length) throw new Error('3MF contains no meshes');
+      geo = geos.length === 1 ? geos[0] : mergeGeometries(geos);
+    } else {
+      geo = new STLLoader().parse(buf);
+    }
     geo.computeVertexNormals();
     geo.center();
     // rest the model ON the grid (center() straddles the origin)
