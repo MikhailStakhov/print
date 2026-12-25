@@ -621,15 +621,18 @@ const DOORSTEP_METHODS = ['rm_large_letter', 'rm_tracked48', 'inpost_doorstep'];
 
 function updateGate() {
   const gated = state.payment === 'cash' || state.shipMethod === 'collection';
-  $('gateBox').classList.toggle('hidden', !gated);
   $('referralBox').classList.remove('hidden');
   const t = cartMath();
   // a valid referral partner code lets the partner handle collection/cash for their customer
   const partnerHandled = t.partner && state.shipMethod === 'collection';
-  $('gateBox').classList.toggle('hidden', gated && !partnerHandled && !state.gate.verified);
-  if (partnerHandled && state.gate.email == null) {
+  if (partnerHandled && !state.gate.verified) {
     state.gate = { verified: true, email: `partner:${t.partner.code}`, partner: t.partner.code };
-    $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ collection handled by partner ${t.partner.name}</span>`;
+  }
+  // the gate shows whenever the channel needs verification and the customer isn't verified yet
+  const needGate = gated && !state.gate.verified;
+  $('gateBox').classList.toggle('hidden', !needGate);
+  if (state.gate.verified && state.gate.partner) {
+    $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ collection handled by partner ${state.gate.partner}</span>`;
   }
   // doorstep address
   const needAddress = DOORSTEP_METHODS.includes(state.shipMethod);
