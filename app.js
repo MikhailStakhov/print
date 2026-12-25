@@ -189,11 +189,29 @@ async function handleFile(file) {
     const q = await res.json();
     if (!res.ok) throw new Error(q.detail || 'Quote failed');
     state.quote = q;
+    // 3MFs can carry slicer settings — adopt them as the print options
+    if (q.slicer_settings) {
+      const sv = q.slicer_settings;
+      if (sv.layer_height_mm) {
+        const qMap = { 0.28: 'draft', 0.2: 'standard', 0.12: 'fine' };
+        const near = Object.entries(qMap).sort((a, b) =>
+          Math.abs(parseFloat(a[0]) - sv.layer_height_mm) - Math.abs(parseFloat(b[0]) - sv.layer_height_mm))[0];
+        if (near) {
+          state.printOpts.quality = near[1];
+          $('optQuality').value = near[0];
+        }
+      }
+      if (sv.infill_pct != null) {
+        state.printOpts.infill = sv.infill_pct / 100;
+        $('optInfill').value = String(Math.round(sv.infill_pct));
+      }
+    }
     $('modelPanel').classList.remove('hidden');
     $('modelStats').innerHTML = `
       <li><span>Volume</span><span>${q.volume_cm3.toFixed(1)} cm³</span></li>
       <li><span>Dimensions</span><span>${q.dims_mm.map((d) => Math.round(d)).join(' × ')} mm</span></li>
-      <li><span>Mesh check</span><span style="color:${q.mesh_ok ? 'var(--good)' : 'var(--bad)'}">${q.mesh_ok ? '✔ watertight' : '⚠ not watertight (estimates may be off)'}</span></li>`;
+      <li><span>Mesh check</span><span style="color:${q.mesh_ok ? 'var(--good)' : 'var(--bad)'}">${q.mesh_ok ? '✔ watertight' : '⚠ not watertight (estimates may be off)'}</span></li>
+      ${q.slicer_settings ? `<li><span>Slicer settings</span><span style="color:var(--accent-2)">loaded from file ✓</span></li>` : ''}`;
     qs('#stepNav [data-step=filament]').disabled = false;
   } catch (e) {
     $('meshError').textContent = `⚠ ${e.message}`;
@@ -359,6 +377,7 @@ function addToCart() {
     dims_mm: q.dims_mm,
     seller: f.seller || 'MS Tools',
     print_opts: { infill: state.printOpts.infill, quality: state.printOpts.quality },
+    slicer_settings: state.quote.slicer_settings || null,
   });
   qs('#stepNav [data-step=checkout]').disabled = false;
   updateCart();
