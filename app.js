@@ -13,6 +13,10 @@ const API = window.API_BASE || 'https://api.mstools.me'; // backend on the Oracl
 const $ = (id) => document.getElementById(id);
 const qs = (sel) => document.querySelector(sel);
 
+// escape everything customer/order-derived before it goes near innerHTML (XSS)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 const state = {
   config: null,
   geo: null,
@@ -25,7 +29,9 @@ const state = {
   shipMethod: null,
   payment: 'bank_transfer',
   locker: null,
-  gate: { verified: false, email: null },
+  gate: { verified: false, email: null, token: null },
+  allowedMethods: null,   // server risk verdict — the single source of truth
+  riskNeutral: false,     // shows the neutral "some options unavailable" note
   step: 'model',
   referral: '',
 };
@@ -85,6 +91,15 @@ async function init() {
   $('verifyBtn').addEventListener('click', verifyGate);
   $('emailCodeBtn').addEventListener('click', sendEmailCode);
   $('placeOrderBtn').addEventListener('click', placeOrder);
+  // risk check refreshes as identity details are typed (debounced)
+  let riskTimer = null;
+  const riskRefresh = () => {
+    if (state.step !== 'checkout') return;
+    clearTimeout(riskTimer);
+    riskTimer = setTimeout(refreshAllowedMethods, 400);
+  };
+  ['custEmail', 'custPhone', 'addrPostcode'].forEach((id) =>
+    $(id).addEventListener('input', riskRefresh));
 
   // account
   $('userPill').addEventListener('click', openAccount);
@@ -138,6 +153,7 @@ function gotoStep(step) {
     if (!$('custEmail').value) $('custEmail').value = auth.email;
     if (!$('custName').value) $('custName').value = auth.name;
   }
+  if (step === 'checkout') refreshAllowedMethods();
   window.scrollTo({ top: 0 });
 }
 
@@ -350,17 +366,18 @@ function renderFilaments() {
   $('filamentList').innerHTML = sorted.map((f) => {
     const price = q ? unitPrice(f, q) : null;
     const partner = f.seller && f.seller !== mine;
+    const multi = Array.isArray(f.colors) && f.colors.length > 1;
     const fit = q ? fitsSellerPrinters(f.seller || mine, q.dims_mm) : { fits: true };
-    const printerNote = fit.printer ? `<br><small class="muted">🖨 printed on ${fit.printer.name}</small>` : '';
+    const printerNote = fit.printer ? `<br><small class="muted">🖨 printed on ${esc(fit.printer.name)}</small>` : '';
     const tooBig = !fit.fits
-      ? `<br><small style="color:var(--bad)">✖ too big for ${f.seller || mine}'s printers (largest: ${fit.biggest.x}×${fit.biggest.y}×${fit.biggest.z} mm)</small>` : '';
+      ? `<br><small style="color:var(--bad)">✖ too big for ${esc(f.seller || mine)}'s printers (largest: ${fit.biggest.x}×${fit.biggest.y}×${fit.biggest.z} mm)</small>` : '';
     return `<label class="fil-option ${!fit.fits ? 'disabled' : ''}">
-      <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''} ${!fit.fits ? 'disabled' : ''}>
+      <input type="radio" name="filament" value="${esc(f.id)}" ${f.id === state.filament?.id ? 'checked' : ''} ${!fit.fits ? 'disabled' : ''}>
       <span class="dot" style="background:${swatchBg(f)}"></span>
-      <span class="fil-name">${f.name}
-        ${multi ? `<div class="mini-dots">${f.colors.map((c) => `<span class="mini-dot" style="background:${c}"></span>`).join('')}</div>` : ''}
-        ${f.finish && f.finish !== 'plain' ? `<br><small class="partner-tag">✨ ${f.finish} finish</small>` : ''}
-        ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
+      <span class="fil-name">${esc(f.name)}
+        ${multi ? `<div class="mini-dots">${f.colors.map((c) => `<span class="mini-dot" style="background:${esc(c)}"></span>`).join('')}</div>` : ''}
+        ${f.finish && f.finish !== 'plain' ? `<br><small class="partner-tag">✨ ${esc(f.finish)} finish</small>` : ''}
+        ${partner ? `<br><small class="partner-tag">🏷 ${esc(f.seller)} — ${esc(f.note || 'shipped from a different supplier')}</small>` : ''}
         ${printerNote}${tooBig}
       </span>
       <span class="fil-price">${price !== null && fit.fits
@@ -521,7 +538,7 @@ function updateCart() {
     ? state.cart.map((i, idx) => `
       <div class="cart-item">
         <span class="dot" style="background:${swatchBg(fil(i.filamentId))}"></span>
-        <span class="ci-name">${i.model}<br><small class="muted">${fil(i.filamentId).name}${i.print_opts ? ` · ${i.print_opts.quality} · ${Math.round(i.print_opts.infill * 100)}% infill` : ''}</small></span>
+        <span class="ci-name">${esc(i.model)}<br><small class="muted">${esc(fil(i.filamentId).name)}${i.print_opts ? ` · ${esc(i.print_opts.quality)} · ${Math.round(i.print_opts.infill * 100)}% infill` : ''}</small></span>
         <span class="qty"><button class="qbtn" data-cart="dec" data-idx="${idx}">−</button>${i.qty}<button class="qbtn" data-cart="inc" data-idx="${idx}">+</button></span>
         <button class="qbtn del" data-cart="del" data-idx="${idx}" title="remove item">🗑</button>
         <span class="ci-price">£${(i.unit * i.qty).toFixed(2)}</span>
@@ -586,8 +603,25 @@ function switchTab(tab) {
   updateGate();
 }
 
+/* ---- server-side risk: which channels this customer may use ---- */
+async function refreshAllowedMethods() {
+  // localStorage flag is only a hint — the server verdict is the source of truth
+  const email = $('custEmail').value.trim();
+  const postcode = $('addrPostcode').value.trim();
+  const phone = $('custPhone').value.trim();
+  try {
+    const q = new URLSearchParams({ email, postcode, phone }).toString();
+    const j = await (await fetch(`${API}/api/allowed-methods?${q}`)).json();
+    state.allowedMethods = j.methods || null;
+  } catch { state.allowedMethods = null; }
+  renderDeliveryOptions();
+}
+
 function renderDeliveryOptions() {
   const t = cartMath();
+  const allowed = state.allowedMethods; // null = unknown, treat all as allowed
+  const restricted = (id) => allowed && !allowed.includes(id);
+  let shownRestriction = false;
   $('deliveryList').innerHTML = state.config.shipping.methods.filter((m) => !m.gated).map((m) => {
     let why = null;
     const rate = m.price[t.size];
@@ -595,6 +629,7 @@ function renderDeliveryOptions() {
     if (rate === null) why = 'not available';
     else if (rules.max_items_total != null && t.items > rules.max_items_total) why = `orders over £${rules.max_items_total}`;
     else if (rules.max_packed_grams != null && t.packedGrams > rules.max_packed_grams) why = `over ${rules.max_packed_grams}g packed`;
+    else if (restricted(m.id)) { why = 'unavailable for this order'; shownRestriction = true; }
     let priceTxt;
     if (why) priceTxt = `<span class="muted">✖ ${why}</span>`;
     else if (t.allFree) priceTxt = '<b class="free">FREE</b>';
@@ -602,19 +637,27 @@ function renderDeliveryOptions() {
       priceTxt = `£${m.price.small.toFixed(2)} <small class="muted">(fits 1kg dims)</small>`;
     else priceTxt = `£${rate.toFixed(2)}`;
     return `<label class="opt-row ${why ? 'disabled' : ''}">
-      <input type="radio" name="delivery" value="${m.id}" ${m.id === state.shipMethod ? 'checked' : ''} ${why ? 'disabled' : ''}>
+      <input type="radio" name="delivery" value="${esc(m.id)}" ${m.id === state.shipMethod ? 'checked' : ''} ${why ? 'disabled' : ''}>
       <span class="dot" style="background:${m.dot}"></span>
-      <span class="opt-name">${m.label}<br><small class="muted">${m.desc}</small></span>
+      <span class="opt-name">${esc(m.label)}<br><small class="muted">${esc(m.desc)}</small></span>
       <span class="opt-price">${priceTxt}</span>
     </label>`;
   }).join('');
   const coll = state.config.shipping.methods.find((m) => m.gated);
-  $('customList').innerHTML = `<label class="opt-row">
-    <input type="radio" name="delivery" value="${coll.id}" ${state.shipMethod === coll.id ? 'checked' : ''}>
+  const collBlocked = restricted(coll.id);
+  $('customList').innerHTML = `<label class="opt-row ${collBlocked ? 'disabled' : ''}">
+    <input type="radio" name="delivery" value="${esc(coll.id)}" ${state.shipMethod === coll.id ? 'checked' : ''} ${collBlocked ? 'disabled' : ''}>
     <span class="dot" style="background:${coll.dot}"></span>
-    <span class="opt-name">${coll.label}<br><small class="muted">${coll.desc} — verify below</small></span>
+    <span class="opt-name">${esc(coll.label)}<br><small class="muted">${collBlocked ? 'unavailable for this order' : esc(coll.desc) + ' — verify below'}</small></span>
     <span class="opt-price">FREE</span>
   </label>`;
+  if (collBlocked && state.shipMethod === coll.id) {
+    state.shipMethod = state.config.shipping.methods.find((m) => !m.gated && methodAvailable(m, t.size, t.items, t.packedGrams))?.id
+      || state.config.shipping.methods.find((m) => !m.gated)?.id;
+  }
+  // neutral message only — never an accusation, never a reason
+  const noteEl = $('riskNote');
+  if (noteEl) noteEl.classList.toggle('hidden', !shownRestriction);
   document.querySelectorAll('input[name=delivery]').forEach((r) =>
     r.addEventListener('change', () => { state.shipMethod = r.value; updateCart(); }));
   $('lockerBox').classList.toggle('hidden', state.shipMethod !== 'inpost_locker');
@@ -661,7 +704,7 @@ function updateGate() {
   const needGate = gated && !state.gate.verified;
   $('gateBox').classList.toggle('hidden', !needGate);
   if (state.gate.verified && state.gate.partner) {
-    $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ collection handled by partner ${state.gate.partner}</span>`;
+    $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ collection handled by partner ${esc(state.gate.partner)}</span>`;
   }
   // doorstep address
   const needAddress = DOORSTEP_METHODS.includes(state.shipMethod);
@@ -671,7 +714,7 @@ function updateGate() {
   const note = $('sellerNote');
   if (sellers.length > 1) {
     note.innerHTML = `🏷 Your order contains items from <strong>${sellers.length} sellers</strong> —
-      ${sellers.filter((s) => s !== 'MS Tools').join(', ')} ship from their own supplier and may
+      ${esc(sellers.filter((s) => s !== 'MS Tools').join(', '))} ship from their own supplier and may
       arrive separately. Free shipping applies per seller.`;
     note.classList.remove('hidden');
   } else {
@@ -679,94 +722,54 @@ function updateGate() {
   }
 }
 
-/* ============ gate (hard: cash/collection require verification) ============ */
+/* ============ gate (hard: cash/collection require verification) ============
+   The server decides which domains are instant vs code-gated — the client just
+   relays: send code → verify code → hold the signed token for /api/order. */
+
 async function verifyGate() {
   const email = $('gateEmail').value.trim().toLowerCase();
-  const code = $('gateCode').value.trim();
-  const instant = state.config.instant_domains || [];
-  const trusted = state.config.trusted_domains || [];
-  const dom = email.includes('@') ? email.split('@')[1] : null;
-  if (dom && instant.some((d) => dom === d.toLowerCase())) {
-    state.gate = { verified: true, email };
-    $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
-    return;
-  }
-  // trusted (non-instant) domains: prove mailbox ownership with an emailed code
-  if (dom && trusted.some((d) => dom === d.toLowerCase())) {
-    if (!emailCode) {
-      await sendEmailCode(email);
-      $('gateStatus').innerHTML = `<span style="color:var(--accent-2)">📧 Code sent to ${email} — enter it above to verify</span>`;
-      return;
-    }
-    const res = await fetch(`${API}/api/auth/email-code/verify`, {
+  const accessCode = $('gateCode').value.trim();
+  const emailCode = ($('gateEmailCode') ? $('gateEmailCode').value : '').trim();
+  const status = $('gateStatus');
+  // 1. access code (we hand these out via the chat)
+  if (accessCode) {
+    const res = await fetch(`${API}/api/auth/code`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code: emailCode }),
+      body: JSON.stringify({ code: accessCode }),
     });
-    if (res.ok) {
-      state.gate = { verified: true, email, email_code_verified: true };
-      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.token) {
+      state.gate = { verified: true, email: email || null, token: j.token };
+      status.innerHTML = '<span style="color:var(--good)">✔ code accepted</span>';
       return;
     }
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
+    status.innerHTML = `<span style="color:var(--bad)">✖ ${esc(j.detail || 'invalid code')}</span>`;
     return;
   }
-  // partner domains: emailed code too (credits the partner)
-  const partner = (state.config.referral_partners || []).find((p) => {
-    const pd = (p.email || '').split('@')[1];
-    return pd && dom && dom === pd.toLowerCase();
-  });
-  if (dom && partner) {
-    if (!emailCode) {
-      await sendEmailCode(email);
-      $('gateStatus').innerHTML = `<span style="color:var(--accent-2)">📧 Code sent to ${email} — enter it above to verify</span>`;
-      return;
-    }
-    const res = await fetch(`${API}/api/auth/email-code/verify`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, code: emailCode }),
-    });
-    if (res.ok) {
-      state.gate = { verified: true, email, partner: partner.code };
-      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified via ${partner.name} (${partner.code})</span>`;
-      return;
-    }
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
-    return;
-  }
-  // emailed verification code — proves ownership of any email
-  const emailCode = $('gateEmailCode') ? $('gateEmailCode').value.trim() : '';
+  // 2. emailed code — proves mailbox ownership, token is bound to the email
   if (email && emailCode) {
     const res = await fetch(`${API}/api/auth/email-code/verify`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, code: emailCode }),
     });
-    if (res.ok) {
-      state.gate = { verified: true, email, email_code_verified: true };
-      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ ${email} verified</span>`;
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && j.token) {
+      state.gate = { verified: true, email, token: j.token };
+      status.innerHTML = `<span style="color:var(--good)">✔ ${esc(email)} verified</span>`;
       return;
     }
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ wrong or expired code</span>`;
+    status.innerHTML = `<span style="color:var(--bad)">✖ ${esc(j.detail || 'wrong or expired code')}</span>`;
     return;
   }
-  if (code) {
-    const res = await fetch(`${API}/api/auth/code`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    });
-    if (res.ok) {
-      state.gate = { verified: true, email: null, ...(await res.json()) };
-      $('gateStatus').innerHTML = `<span style="color:var(--good)">✔ code accepted</span>`;
-      return;
-    }
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ invalid code</span>`;
-  } else if (email) {
-    $('gateStatus').innerHTML = `<span style="color:var(--bad)">✖ that email domain isn't auto-trusted — email yourself a code above, or use an access code</span>`;
-  }
+  // 3. nothing typed yet — request a code (instant domains verify with no code)
+  if (email) { await sendEmailCode(); return; }
+  status.innerHTML = '<span style="color:var(--bad)">✖ enter your email for a code, or an access code</span>';
 }
 
 async function sendEmailCode() {
   const email = $('gateEmail').value.trim().toLowerCase();
   const note = $('emailCodeNote');
+  const status = $('gateStatus');
   if (!email.includes('@')) { note.textContent = 'Enter your email first.'; return; }
   note.textContent = 'Sending…';
   try {
@@ -774,8 +777,17 @@ async function sendEmailCode() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
     });
-    const j = await r.json();
-    note.textContent = r.ok ? '✔ code sent — check the inbox (and spam)' : `⚠ ${j.detail}`;
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.instant) {
+      state.gate = { verified: true, email, instant: true };
+      note.textContent = '✔ verified — no code needed for your email domain';
+      status.innerHTML = `<span style="color:var(--good)">✔ ${esc(email)} verified</span>`;
+      return;
+    }
+    if (!r.ok) throw new Error(j.detail || 'Could not send');
+    note.textContent = '✔ code sent — check the inbox (and spam), then enter it below and press Verify';
+    const codeField = $('gateEmailCode');
+    if (codeField) codeField.focus();
   } catch (e) { note.textContent = '⚠ ' + e.message; }
 }
 
@@ -837,8 +849,8 @@ function renderLockers() {
       .sort((a, b) => a.dist - b.dist);
   }
   $('lockerList').innerHTML = list.slice(0, 80).map((l) => `
-    <div class="locker-item"><strong>${l.name}</strong>${l.dist != null ? ` <span class="muted">· ${l.dist.toFixed(1)} km</span>` : ''}
-    <div class="addr">${l.address}</div></div>`).join('')
+    <div class="locker-item"><strong>${esc(l.name)}</strong>${l.dist != null ? ` <span class="muted">· ${l.dist.toFixed(1)} km</span>` : ''}
+    <div class="addr">${esc(l.address)}</div></div>`).join('')
     || '<p class="muted">No lockers found.</p>';
   $('lockerList').querySelectorAll('.locker-item').forEach((el, i) =>
     el.addEventListener('click', () => selectLocker(list[i])));
@@ -849,7 +861,7 @@ function renderLockers() {
   }
   markers.forEach((m) => lockerMap.removeLayer(m));
   markers = list.filter((l) => l.lat && l.lon).slice(0, 80).map((l) =>
-    L.marker([l.lat, l.lon]).addTo(lockerMap).bindPopup(`<b>${l.name}</b><br>${l.address}`));
+    L.marker([l.lat, l.lon]).addTo(lockerMap).bindPopup(`<b>${esc(l.name)}</b><br>${esc(l.address)}`));
   if (lockerOrigin && markers.length) {
     L.marker([lockerOrigin.lat, lockerOrigin.lon], { opacity: 0.6 })
       .addTo(lockerMap).bindPopup(`You are here (${lockerOrigin.label})`);
@@ -864,7 +876,6 @@ function selectLocker(l) {
   $('lockerLabel').textContent = `✔ ${l.name} — ${l.address}`;
   $('lockerModal').classList.add('hidden');
 }
-
 /* ============ chatbot (tree + scored free-text, append-order UX) ============ */
 let chatNodes = null, chatNode = 'start';
 const myOrders = () => JSON.parse(localStorage.getItem('mstools_orders') || '[]'); // [{ref, email}]
@@ -884,7 +895,7 @@ async function openChat() {
       const staff = j.messages.filter(m => m.from === 'staff');
       const lastStaff = staff[staff.length - 1];
       if (lastStaff && (!t.seen || t.seen < lastStaff.at)) {
-        chatAdd(`📬 <strong>Reply on ticket ${j.id}</strong> (${j.status}):<br>${lastStaff.text}`);
+        chatAdd(`📬 <strong>Reply on ticket ${esc(j.id)}</strong> (${esc(j.status)}):<br>${esc(lastStaff.text)}`);
         chatOpts([{ label: 'Reply to ticket', action: 'ticket' }]);
         t.seen = lastStaff.at;
         localStorage.setItem('mstools_tickets', JSON.stringify(mine));
@@ -995,8 +1006,8 @@ async function submitTicket() {
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || 'Failed');
     $('ticketForm').remove();
-    chatAdd(`✅ Ticket <strong>${j.id}</strong> opened${j.photos?.length ? ` with ${j.photos.length} photo(s)` : ''}. ` +
-      `We'll reply by email to <b>${email}</b> and in this chat — reopen the chat any time to see our reply.`);
+    chatAdd(`✅ Ticket <strong>${esc(j.id)}</strong> opened${j.photos?.length ? ` with ${j.photos.length} photo(s)` : ''}. ` +
+      `We'll reply by email to <b>${esc(email)}</b> and in this chat — reopen the chat any time to see our reply.`);
     const mine = JSON.parse(localStorage.getItem('mstools_tickets') || '[]');
     mine.push({ id: j.id, email });
     localStorage.setItem('mstools_tickets', JSON.stringify(mine));
@@ -1019,7 +1030,7 @@ async function claimFlow() {
   });
   const j = await r.json();
   if (r.ok) {
-    chatAdd(`📕 Claim raised on <b>${last.ref}</b>. We're giving the courier a little more time, then we act on it — you'll see the claim state on the tracking page.`);
+    chatAdd(`📕 Claim raised on <b>${esc(last.ref)}</b>. We're giving the courier a little more time, then we act on it — you'll see the claim state on the tracking page.`);
   } else {
     chatAdd(`⚠ ${j.detail || 'Could not raise the claim'} — try the tracking page, or open a ticket.`);
     chatOpts([{ label: '🔎 Open tracking', action: 'track' }, { label: 'Topics', next: 'start' }]);
@@ -1044,8 +1055,10 @@ function chatFreeText(text) {
 }
 
 /* ============ order tracking (page) ============ */
-function goTrack(ref, email) {
-  location.href = `track.html?ref=${encodeURIComponent(ref || '')}&email=${encodeURIComponent(email || '')}`;
+function goTrack(ref, email, token) {
+  const p = new URLSearchParams({ ref: ref || '', email: email || '' });
+  if (token) p.set('t', token);
+  location.href = `track.html?${p.toString()}`;
 }
 
 
@@ -1061,8 +1074,8 @@ async function placeOrder() {
   const t = cartMath();
   const gated = state.payment === 'cash' || state.shipMethod === 'collection';
   if (gated && !state.gate.verified) {
-    return alert('Custom solutions need verification first:\nuse a trusted work email (@' +
-      (state.config.trusted_domains || []).join(', @') + '), a partner email, or an access code from us.\nRequest one via the chat.');
+    $('gateBox').classList.remove('hidden');
+    return alert('Custom solutions need verification first — enter your email above for an instant code, or use an access code from the chat.');
   }
 
   // address required for doorstep delivery; locker required for locker delivery
@@ -1100,6 +1113,7 @@ async function placeOrder() {
     gate: {
       verified: state.gate.verified,
       email: state.gate.email,
+      token: state.gate.token || null,
       partner_code: t.partner?.code || state.gate.partner || null,
     },
     totals: {
@@ -1118,7 +1132,19 @@ async function placeOrder() {
     });
     const res = await fetch(`${API}/api/order`, { method: 'POST', body: fd });
     const out = await res.json();
-    if (!res.ok) throw new Error(out.detail || 'Order failed');
+    if (!res.ok) {
+      if (out.restricted) {
+        // server risk restriction — refresh what's allowed, tell them neutrally
+        state.riskNeutral = true;
+        await refreshAllowedMethods();
+        throw new Error('Some delivery options aren\'t currently available for this order — please pick another and try again.');
+      }
+      if (res.status === 400 && /verif/i.test(out.detail || '')) {
+        $('gateBox').classList.remove('hidden');
+        updateGate();
+      }
+      throw new Error(out.detail || 'Order failed');
+    }
 
     const pending = out.status === 'pending_verification';
     $('orderResult').className = pending ? 'order-pending' : 'order-ok';
@@ -1128,27 +1154,27 @@ async function placeOrder() {
     localStorage.setItem('mstools_orders', JSON.stringify(mine));
     $('orderResult').innerHTML = `
       <h3>✅ Order received!</h3>
-      <p>Reference: <code>${out.reference}</code></p>
+      <p>Reference: <code>${esc(out.reference)}</code></p>
       ${payload.payment === 'payment_link' ? `
-        <p>💳 We'll email a secure <strong>payment link</strong> for <strong>£${payload.totals.total.toFixed(2)}</strong> to ${payload.customer.email} shortly — pay it and we start printing straight away.</p>` : ''}
+        <p>💳 We'll email a secure <strong>payment link</strong> for <strong>£${out.totals?.total?.toFixed(2) ?? payload.totals.total.toFixed(2)}</strong> to ${esc(payload.customer.email)} shortly — pay it and we start printing straight away.</p>` : ''}
       ${payload.payment === 'bank_transfer' ? (out.payment_split || []).length > 1 ? `
-        <p>Pay each seller separately (use <strong>${out.reference}</strong> as the reference on all):</p>
+        <p>Pay each seller separately (use <strong>${esc(out.reference)}</strong> as the reference on all):</p>
         ${(out.payment_split).map((p) => `
           <div class="panel" style="padding:.7rem 1rem">
-            <strong>${p.seller}</strong> — £${p.amount.toFixed(2)}<br>
-            <code>${p.bank_details}</code>
+            <strong>${esc(p.seller)}</strong> — £${p.amount.toFixed(2)}<br>
+            <code>${esc(p.bank_details || state.config.bank_details)}</code>
           </div>`).join('')}
         <p class="muted">Parcels may arrive separately.</p>` : `
-        <p>Pay <strong>£${payload.totals.total.toFixed(2)}</strong> by bank transfer:<br>
-        <code>${state.config.bank_details}</code><br>
-        Use <strong>${out.reference}</strong> as the payment reference.</p>` : ''}
+        <p>Pay <strong>£${out.totals?.total?.toFixed(2) ?? payload.totals.total.toFixed(2)}</strong> by bank transfer:<br>
+        <code>${esc(state.config.bank_details)}</code><br>
+        Use <strong>${esc(out.reference)}</strong> as the payment reference.</p>` : ''}
       ${payload.payment === 'cash' ? `<p>We'll confirm cash collection details with you shortly.</p>` : ''}
       <button class="btn btn-primary" id="trackThisBtn">Track this order ›</button>
       <p class="muted">Save your reference — you can track the order any time.</p>`;
     $('orderResult').classList.remove('hidden');
     $('placeOrderBtn').classList.add('hidden');
     // send them straight to their tracking page
-    goTrack(out.reference, payload.customer.email);
+    goTrack(out.reference, payload.customer.email, out.track_token);
   } catch (e) {
     alert(`Order failed: ${e.message}`);
   } finally {
@@ -1280,10 +1306,10 @@ async function loadTrackTickets(ref, email) {
     return;
   }
   box.innerHTML = `<h4 style="margin:.8rem 0 .2rem">Support tickets</h4>` + tickets.map((t) => `
-    <div class="ticket-mini" data-tid="${t.id}">
-      <strong>${t.id}</strong> · ${t.topic} · <span class="badge ${t.status}">${t.status}</span>
-      ${t.last ? `<div class="muted">Last: ${t.last.from === 'staff' ? '👤 we said: ' : 'you said: '}${t.last.text.slice(0, 80)}</div>` : ''}
-      <button class="btn btn-ghost" data-open="${t.id}">Open thread</button>
+    <div class="ticket-mini" data-tid="${esc(t.id)}">
+      <strong>${esc(t.id)}</strong> · ${esc(t.topic)} · <span class="badge ${esc(t.status)}">${esc(t.status)}</span>
+      ${t.last ? `<div class="muted">Last: ${t.last.from === 'staff' ? '👤 we said: ' : 'you said: '}${esc(t.last.text.slice(0, 80))}</div>` : ''}
+      <button class="btn btn-ghost" data-open="${esc(t.id)}">Open thread</button>
     </div>`).join('');
   box.querySelectorAll('[data-open]').forEach((b) =>
     b.addEventListener('click', () => openTicketThread(b.dataset.open, email)));
@@ -1294,9 +1320,9 @@ async function openTicketThread(tid, email) {
     const t = await (await fetch(`${API}/api/support/ticket/${tid}?email=${encodeURIComponent(email)}`)).json();
     const box = $('trackTickets');
     const msgs = t.messages.map((m) =>
-      `<div class="chat-msg ${m.from === 'staff' ? 'bot' : 'you'}">${m.text}</div>`).join('');
+      `<div class="chat-msg ${m.from === 'staff' ? 'bot' : 'you'}">${esc(m.text)}</div>`).join('');
     box.innerHTML = `
-      <h4 style="margin:.8rem 0 .2rem">Ticket ${t.id} <span class="badge ${t.status}">${t.status}</span></h4>
+      <h4 style="margin:.8rem 0 .2rem">Ticket ${esc(t.id)} <span class="badge ${esc(t.status)}">${esc(t.status)}</span></h4>
       <div class="thread">${msgs}</div>
       ${t.photos?.length ? `<p class="muted">📎 ${t.photos.length} photo(s) attached</p>` : ''}
       <textarea id="tkReply" rows="2" placeholder="Reply…"></textarea>

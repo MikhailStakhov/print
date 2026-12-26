@@ -120,6 +120,7 @@
           <label>Failed prints (%) <input type="number" id="pcFail" value="8"></label>
           <label>Margin (%) <input type="number" id="pcMargin" value="100"></label>
           <label>Kg printed per month (for energy) <input type="number" step="0.5" id="pcMonthly" value="10"></label>
+          <label>Print rate (cm³/h) <input type="number" step="0.5" id="pcRate" value="12"></label>
         </div>
         <h4 style="margin:.8rem 0 .2rem">Loss & scam risk (per 100 orders)</h4>
         <div class="quote-grid">
@@ -231,18 +232,27 @@
 <script>
 const API = window.API_BASE || 'https://api.mstools.me';
 const $ = (id) => document.getElementById(id);
-let auth = JSON.parse(sessionStorage.getItem('admin_auth') || 'null');
+// escape anything order/customer/ticket-derived before innerHTML (XSS)
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// admin session lives in an httpOnly cookie — no token is ever stored in JS.
+// `bearer` is kept only in memory for first-time 2FA enrolment, then discarded.
+let bearer = null;
 let shopConfig = null;
 
-const headers = () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` });
+const headers = () => ({ 'Content-Type': 'application/json' });
+// every admin API call sends the session cookie
+const areq = (url, opts = {}) => fetch(url, { credentials: 'include', ...opts });
 
-/* ============ sign in (password → 2FA) ============ */
+/* ============ sign in (password → 2FA → cookie session) ============ */
 let pendingLogin = null;
 $('loginBtn').addEventListener('click', async () => {
   $('loginError').classList.add('hidden');
-  const body = { email: $('email').value.trim(), password: $('pass').value };
-  if (pendingLogin) body.totp = $('totp').value.trim();
   try {
+    // 1. verify credentials (and 2FA if enrolled) — returns an enrolment token
+    //    for first-time setup only; the real session is the cookie from step 2.
+    const body = { email: $('email').value.trim(), password: $('pass').value };
+    if (pendingLogin) body.totp = $('totp').value.trim();
     const r = await fetch(`${API}/api/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -257,28 +267,37 @@ $('loginBtn').addEventListener('click', async () => {
     }
     if (!r.ok) throw new Error(j.detail || 'Login failed');
     if (!j.is_admin) throw new Error('This account is not an admin.');
-    auth = j;
-    sessionStorage.setItem('admin_auth', JSON.stringify(auth));
-    if (!j.totp_enabled) { showEnrolment(j); return; }
-    openPanel();
+    if (!j.totp_enabled) { bearer = j.token; showEnrolment(j); return; }
+    // 2. mint the httpOnly cookie session
+    await openSession(body);
   } catch (e) {
     $('loginError').textContent = e.message;
     $('loginError').classList.remove('hidden');
   }
 });
 
+async function openSession(creds) {
+  const r = await areq(`${API}/api/admin/session`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(creds),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || 'Could not open a session');
+  pendingLogin = null;
+  $('totp').value = '';
+  openPanel();
+}
+
 /* ============ first-time 2FA enrolment (required for admins) ============ */
 async function showEnrolment(j) {
-  auth = j;
   $('loginError').classList.add('hidden');
   $('enrolBox').classList.remove('hidden');
   try {
     // setup FIRST — it creates the secret; the QR endpoint needs it to exist
     const setup = await (await fetch(`${API}/api/auth/2fa/setup`, {
-      method: 'POST', headers: { Authorization: `Bearer ${auth.token}` },
+      method: 'POST', headers: { Authorization: `Bearer ${bearer}` },
     })).json();
     $('totpSecret').textContent = setup.secret;
-    const qr = await fetch(`${API}/api/auth/2fa/qr`, { headers: { Authorization: `Bearer ${auth.token}` } });
+    const qr = await fetch(`${API}/api/auth/2fa/qr`, { headers: { Authorization: `Bearer ${bearer}` } });
     if (qr.ok) $('qrBox').innerHTML = await qr.text();
     else $('qrBox').textContent = 'QR unavailable — use the key below.';
   } catch (e) {
@@ -288,7 +307,7 @@ async function showEnrolment(j) {
 $('enrolBtn').addEventListener('click', async () => {
   const r = await fetch(`${API}/api/auth/2fa/enable`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
     body: JSON.stringify({ code: $('enrolCode').value.trim() }),
   });
   const j = await r.json();
@@ -297,10 +316,17 @@ $('enrolBtn').addEventListener('click', async () => {
     $('loginError').classList.remove('hidden');
     return;
   }
-  openPanel();
+  try {
+    bearer = null;
+    await openSession({ email: $('email').value.trim(), password: $('pass').value, totp: $('enrolCode').value.trim() });
+  } catch (e) {
+    $('loginError').textContent = '2FA enabled — sign in again.';
+    $('loginError').classList.remove('hidden');
+    $('enrolBox').classList.add('hidden');
+  }
 });
-$('logoutBtn').addEventListener('click', () => {
-  sessionStorage.removeItem('admin_auth');
+$('logoutBtn').addEventListener('click', async () => {
+  try { await areq(`${API}/api/admin/session`, { method: 'DELETE' }); } catch {}
   location.reload();
 });
 
@@ -338,14 +364,13 @@ let allOrders = [];
 const fmtDate = (ts) => new Date(ts * 1000).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 async function loadOrders() {
-  const r = await fetch(`${API}/api/admin/orders`, { headers: headers() });
+  const r = await areq(`${API}/api/admin/orders`, { headers: headers() });
   if (r.status === 403) {
-    // not yet 2FA-enrolled (or stale session) — show enrolment instead of a reload loop
+    // cookie session expired (12h) — back to the sign-in screen with a clear reason
     $('panel').classList.add('hidden');
     $('loginPanel').classList.remove('hidden');
-    $('loginError').textContent = 'Enable 2FA to open the admin panel.';
+    $('loginError').textContent = 'Session expired — sign in again.';
     $('loginError').classList.remove('hidden');
-    showEnrolment(auth);
     return;
   }
   allOrders = await r.json();
@@ -372,73 +397,123 @@ function renderOrders() {
     && !['cancelled', 'paid', 'printing', 'dispatched', 'delivered'].includes(o.status);
   list.sort((a, b) => (unpaidOld(b) ? 1 : 0) - (unpaidOld(a) ? 1 : 0)
     || b.placed_at - a.placed_at);
-  $('countLabel').textContent = `${list.length} order${list.length === 1 ? '' : 's'}` +
+  $('countLabel').innerHTML = `${list.length} order${list.length === 1 ? '' : 's'}` +
     (list.some(unpaidOld) ? ` · <strong style="color:var(--bad)">${list.filter(unpaidOld).length} unpaid 3+ days ⏰</strong>` : '');
   $('orders').innerHTML = list.map((o) => {
-    const items = o.items.map((i) => `${i.model} × ${i.qty} (${i.filamentId}, ${i.grams}g)`).join('<br>');
+    const items = o.items.map((i) => `${esc(i.model)} × ${i.qty} (${esc(i.filamentId)}, ${i.grams}g)`).join('<br>');
     const g = o.gate || {};
     const flag = o.status === 'pending_verification' || g.pending;
     const k = addrKey(o);
     const others = k ? (byAddr[k] || []).filter((r) => r !== o.reference) : [];
-    const sellers = [...new Set((o.items || []).map((i) => i.filamentId))];
     const split = o.payment_split || [];
+    const risk = o.risk || {};
+    const riskTxt = risk.level && risk.level !== 'ok'
+      ? `<br>🛡 <strong style="color:var(--bad)">risk: ${esc(risk.level)}</strong>
+         <small class="muted">(claims ${risk.signals?.confirmed_claims ?? 0} · admin cancels ${risk.signals?.admin_cancels ?? 0} · chargebacks ${risk.signals?.chargebacks ?? 0})</small>`
+      : '';
     return `
-    <div class="order-card" data-ref="${o.reference}">
+    <div class="order-card" data-ref="${esc(o.reference)}">
       <div class="order-head">
-        <strong>${o.reference}</strong>
-        <span class="badge ${o.status}">${o.status}${flag && o.status !== 'pending_verification' ? ' ⚠ gate' : ''}</span>
+        <strong>${esc(o.reference)}</strong>
+        <span class="badge ${esc(o.status)}">${esc(o.status)}${flag && o.status !== 'pending_verification' ? ' ⚠ gate' : ''}</span>
         ${unpaidOld(o) ? '<span class="badge cancelled">⏰ unpaid 3+ days — confirm payment or cancel</span>' : ''}
         <span class="muted">${fmtDate(o.placed_at)}</span>
-        <span><b>£${(o.totals.total ?? 0).toFixed(2)}</b> <span class="muted">(${o.payment})</span></span>
+        <span><b>£${(o.totals.total ?? 0).toFixed(2)}</b> <span class="muted">(${esc(o.payment)})</span></span>
       </div>
       <div class="order-body">
-        <b>${o.customer.name}</b> &lt;${o.customer.email}&gt; ${o.customer.phone || ''}<br>
+        <b>${esc(o.customer.name)}</b> &lt;${esc(o.customer.email)}&gt; ${esc(o.customer.phone || '')}<br>
         ${items}<br>
-        Delivery: ${o.delivery_method}${o.locker ? ` → ${o.locker.name}` : ''} · ${o.size_class}
-        ${o.delivery?.address ? `<br>📍 ${o.delivery.address.line1}${o.delivery.address.line2 ? ', ' + o.delivery.address.line2 : ''}, ${o.delivery.address.city} ${o.delivery.address.postcode}` : ''}
-        ${o.sellers && o.sellers.length > 1 ? `<br>🏷 Sellers: ${o.sellers.join(' + ')} — partner items ship separately unless combined` : ''}
-        ${split.length > 1 ? `<br>💳 Payment split: ${split.map((p) => `${p.seller} £${p.amount.toFixed(2)}`).join(' + ')} (pay each seller their subtotal)` : ''}
-        ${others.length ? `<br>🔗 <strong style="color:var(--accent-2)">Same address as ${others.join(', ')} — consider one combined parcel</strong>` : ''}
-        ${o.tracking?.tracking_code ? ` · 📦 ${o.tracking.tracking_code}` : ''}
-        ${o.tracking?.estimated_arrival ? ` · ETA ${o.tracking.estimated_arrival}` : ''}
-        ${g.email ? ` · gate: ${g.email}` : ''}
+        Delivery: ${esc(o.delivery_method)}${o.locker ? ` → ${esc(o.locker.name)}` : ''} · ${esc(o.size_class)}
+        ${o.delivery?.address ? `<br>📍 ${esc(o.delivery.address.line1)}${o.delivery.address.line2 ? ', ' + esc(o.delivery.address.line2) : ''}, ${esc(o.delivery.address.city)} ${esc(o.delivery.address.postcode)}` : ''}
+        ${o.sellers && o.sellers.length > 1 ? `<br>🏷 Sellers: ${o.sellers.map(esc).join(' + ')} — partner items ship separately unless combined` : ''}
+        ${split.length > 1 ? `<br>💳 Payment split: ${split.map((p) => `${esc(p.seller)} £${p.amount.toFixed(2)}`).join(' + ')} (pay each seller their subtotal)` : ''}
+        ${others.length ? `<br>🔗 <strong style="color:var(--accent-2)">Same address as ${others.map(esc).join(', ')} — consider one combined parcel</strong>` : ''}
+        ${o.tracking?.tracking_code ? ` · 📦 ${esc(o.tracking.tracking_code)}` : ''}
+        ${o.tracking?.estimated_arrival ? ` · ETA ${esc(o.tracking.estimated_arrival)}` : ''}
+        ${g.email ? ` · gate: ${esc(g.email)}` : ''}
+        ${riskTxt}
       </div>
-      <div class="order-body file-links" data-files="${o.reference}">Model files: loading…</div>
+      <div class="order-body file-links" data-files="${esc(o.reference)}">Model files: loading…</div>
       <div class="order-admin-row">
         <label>Status
-          <select data-status="${o.reference}">
+          <select data-status="${esc(o.reference)}">
             ${['received','paid','printing','dispatched','delivered','cancelled'].map((s) =>
               `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
         </label>
         <label>Tracking code
-          <input data-code="${o.reference}" value="${o.tracking?.tracking_code || ''}" placeholder="e.g. II902451839GB">
+          <input data-code="${esc(o.reference)}" value="${esc(o.tracking?.tracking_code || '')}" placeholder="e.g. II902451839GB">
         </label>
         <label>Payment link (from your banking app)
-          <input data-plink="${o.reference}" value="${o.payment_link || ''}" placeholder="https://revolut.me/…">
+          <input data-plink="${esc(o.reference)}" value="${esc(o.payment_link || '')}" placeholder="https://revolut.me/…">
         </label>
-        <button class="btn btn-primary" data-save="${o.reference}">Save & send</button>
-        <span class="muted" id="saved-${o.reference}"></span>
+        <button class="btn btn-primary" data-save="${esc(o.reference)}">Save &amp; send</button>
+        <button class="btn btn-ghost" data-confirmclaim="${esc(o.reference)}" title="Count a confirmed non-delivery claim against this customer (raises their risk level)">📕 Claim confirmed</button>
+        <button class="btn btn-ghost" data-chargeback="${esc(o.reference)}" title="Flag a chargeback — collection-only for this customer">⚑ Chargeback</button>
+        <button class="btn btn-ghost" data-clearrisk="${esc(o.reference)}" title="Clear all risk signals for this customer (undo false positives)">🧽 Clear risk</button>
+        <button class="btn btn-ghost" data-delorder="${esc(o.reference)}" title="Delete this order and its files entirely">🗑 Delete</button>
+        <span class="muted" id="saved-${esc(o.reference)}"></span>
       </div>
     </div>`;
   }).join('') || '<p class="muted">No orders match.</p>';
 
   $('orders').querySelectorAll('[data-save]').forEach((b) =>
     b.addEventListener('click', () => saveOrder(b.dataset.save)));
+  $('orders').querySelectorAll('[data-confirmclaim]').forEach((b) =>
+    b.addEventListener('click', () => riskAction(b.dataset.confirmclaim, { confirm_claim: true }, 'claim confirmed — risk updated')));
+  $('orders').querySelectorAll('[data-chargeback]').forEach((b) =>
+    b.addEventListener('click', () => { if (confirm('Flag a chargeback on this customer? Their shipping options will be restricted to collection.')) riskAction(b.dataset.chargeback, { risk_chargeback: true }, 'chargeback flagged'); }));
+  $('orders').querySelectorAll('[data-clearrisk]').forEach((b) =>
+    b.addEventListener('click', () => { if (confirm('Clear all risk signals for this customer?')) riskAction(b.dataset.clearrisk, { clear_risk: true }, 'risk cleared'); }));
+  $('orders').querySelectorAll('[data-delorder]').forEach((b) =>
+    b.addEventListener('click', () => deleteOrder(b.dataset.delorder)));
   $('orders').querySelectorAll('[data-files]').forEach((el) => loadFiles(el));
+}
+
+async function riskAction(ref, body, okMsg) {
+  const note = $(`saved-${ref}`);
+  const r = await areq(`${API}/api/admin/order/${ref}`, {
+    method: 'POST', headers: headers(), body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { note.textContent = `⚠ ${j.detail || 'failed'}`; return; }
+  note.textContent = `✔ ${okMsg}`;
+  // update the cached copy in place so the card shows the new risk level
+  const cur = allOrders.find((o) => o.reference === ref);
+  if (cur && j.risk) cur.risk = j.risk;
+  renderOrders();
+}
+
+async function deleteOrder(ref) {
+  if (!confirm(`Delete order ${ref} entirely — order JSON, model files, everything? This cannot be undone.`)) return;
+  const r = await areq(`${API}/api/admin/order/${ref}`, { method: 'DELETE' });
+  if (!r.ok) { alert((await r.json()).detail || 'Delete failed'); return; }
+  allOrders = allOrders.filter((o) => o.reference !== ref);
+  renderOrders();
 }
 
 async function loadFiles(el) {
   const ref = el.dataset.files;
   try {
-    const r = await fetch(`${API}/api/admin/order/${ref}/files`, { headers: headers() });
+    const r = await areq(`${API}/api/admin/order/${ref}/files`, { headers: headers() });
     const files = await r.json();
     if (!Array.isArray(files) || !files.length) {
       el.innerHTML = 'Model files: <span style="color:var(--bad)">⚠ none uploaded</span>';
       return;
     }
-    el.innerHTML = 'Model files: ' + files.map((f) =>
-      `<a href="${API}/api/admin/order/${ref}/file/${encodeURIComponent(f.name)}?auth=${encodeURIComponent(auth.token)}" download>⬇ ${f.name} (${(f.size / 1024).toFixed(0)} kB)</a>`).join('');
+    // mint short-lived signed URLs — plain <a download> links can't send cookies
+    const links = [];
+    for (const f of files) {
+      const s = await areq(`${API}/api/admin/sign`, {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify({ path: `order/${ref}/file/${f.name}` }),
+      });
+      const j = await s.json().catch(() => ({}));
+      links.push(j.url
+        ? `<a href="${API}${esc(j.url)}" download>⬇ ${esc(f.name)} (${(f.size / 1024).toFixed(0)} kB)</a>`
+        : `<span class="muted">${esc(f.name)}</span>`);
+    }
+    el.innerHTML = 'Model files: ' + links.join('');
   } catch {
     el.textContent = 'Model files: error';
   }
@@ -454,19 +529,22 @@ async function saveOrder(ref) {
   const plink = document.querySelector(`[data-plink="${ref}"]`).value.trim();
   if (plink !== (current.payment_link || '')) body.payment_link = plink;
   if (!Object.keys(body).length) return;
-  const r = await fetch(`${API}/api/admin/order/${ref}`, {
+  const r = await areq(`${API}/api/admin/order/${ref}`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
   });
   const j = await r.json();
   const note = $(`saved-${ref}`);
   if (!r.ok) { note.textContent = `⚠ ${j.detail || 'failed'}`; return; }
   note.textContent = '✔ saved';
-  await loadOrders();
+  // in-place update — no full reload that would wipe other cards' inputs
+  current.status = j.status;
+  if (j.tracking) current.tracking = { ...current.tracking, tracking_code: code || current.tracking?.tracking_code };
+  if (j.risk) current.risk = j.risk;
 }
 
 /* ============ shop config: filaments + shipping ============ */
 async function loadConfig() {
-  const r = await fetch(`${API}/api/admin/config`, { headers: headers() });
+  const r = await areq(`${API}/api/admin/config`, { headers: headers() });
   if (r.ok) shopConfig = await r.json();
   else shopConfig = await (await fetch(`${API}/api/config`)).json();
   shopConfig.referral_partners = shopConfig.referral_partners || [];
@@ -497,7 +575,7 @@ $('qrUploadBtn').addEventListener('click', async () => {
   const fd = new FormData();
   fd.append('image', f);
   try {
-    const r = await fetch(`${API}/api/admin/payment-qr`, {
+    const r = await areq(`${API}/api/admin/payment-qr`, {
       method: 'POST', headers: headers(), body: fd,
     });
     const j = await r.json();
@@ -539,12 +617,12 @@ function renderSellers() {
   const ss = shopConfig.sellers || {};
   $('sellerRows').innerHTML = Object.entries(ss).map(([name, s]) => `
     <div class="edit-row" style="grid-template-columns:1fr 110px 90px 1fr auto;grid-row-gap:.3rem">
-      <input data-seller="${name}" data-k="name" value="${name}" title="seller name">
-      <input type="number" step="0.5" data-seller="${name}" data-k="free_min" value="${s.free_min ?? ''}" placeholder="global">
-      <label class="switch"><input type="checkbox" data-seller="${name}" data-k="allow_cash" ${s.allow_cash ? 'checked' : ''}> cash</label>
-      <input data-seller="${name}" data-k="payment_link" value="${s.payment_link || ''}" placeholder="payment link (revolut.me/…)">
-      <button class="btn btn-ghost" data-sellerdel="${name}">✕</button>
-      <input data-seller="${name}" data-k="printers" style="grid-column:1/-1" value="${(s.printers || []).map((p) => `${p.name} ${p.x}x${p.y}x${p.z}`).join(', ')}" placeholder="Printers: Name WxDxH mm, comma-separated (e.g. Bambu A1 mini 180x180x180)">
+      <input data-seller="${esc(name)}" data-k="name" value="${esc(name)}" title="seller name">
+      <input type="number" step="0.5" data-seller="${esc(name)}" data-k="free_min" value="${esc(s.free_min ?? '')}" placeholder="global">
+      <label class="switch"><input type="checkbox" data-seller="${esc(name)}" data-k="allow_cash" ${s.allow_cash ? 'checked' : ''}> cash</label>
+      <input data-seller="${esc(name)}" data-k="payment_link" value="${esc(s.payment_link || '')}" placeholder="payment link (revolut.me/…)">
+      <button class="btn btn-ghost" data-sellerdel="${esc(name)}">✕</button>
+      <input data-seller="${esc(name)}" data-k="printers" style="grid-column:1/-1" value="${esc((s.printers || []).map((p) => `${p.name} ${p.x}x${p.y}x${p.z}`).join(', '))}" placeholder="Printers: Name WxDxH mm, comma-separated (e.g. Bambu A1 mini 180x180x180)">
     </div>`).join('');
   $('sellerRows').querySelectorAll('[data-seller]').forEach((inp) =>
     inp.addEventListener('change', () => {
@@ -580,8 +658,8 @@ $('addSellerBtn').addEventListener('click', () => {
 function renderDiscounts() {
   $('discountRows').innerHTML = (shopConfig.discounts || []).map((d, i) => `
     <div class="edit-row" style="grid-template-columns:1fr 2fr 80px auto">
-      <input data-d="title" data-i="${i}" value="${d.title || ''}" placeholder="title">
-      <input data-d="description" data-i="${i}" value="${d.description || ''}" placeholder="description">
+      <input data-d="title" data-i="${i}" value="${esc(d.title || '')}" placeholder="title">
+      <input data-d="description" data-i="${i}" value="${esc(d.description || '')}" placeholder="description">
       <input type="number" step="1" data-d="cash_pct" data-i="${i}" value="${d.cash_pct ?? ''}" placeholder="%">
       <button class="btn btn-ghost" data-ddel="${i}">✕</button>
     </div>`).join('');
@@ -659,14 +737,18 @@ $('addDiscountBtn').addEventListener('click', () => {
   renderDiscounts();
 });
 
-$('saveSettingsBtn').addEventListener('click', async () => {
+async function saveSettings() {
+  // admins: only send when the field actually has entries — an empty field must
+  // never lock you out of the panel. shipping is always included so the size
+  // class can't silently revert.
+  const admins = getV('setAdmins') ? getV('setAdmins').split(',').map((x) => x.trim()).filter(Boolean) : [];
   const body = {
     shop: {
       whatsapp_number: getV('setWhatsapp'), bank_details: getV('setBank'),
       discord_webhook: getV('setDiscord'),
       trusted_domains: getV('setDomains') ? getV('setDomains').split(',').map((x) => x.trim()) : [],
       access_codes: getV('setCodes') ? getV('setCodes').split(',').map((x) => x.trim()) : [],
-      admins: getV('setAdmins') ? getV('setAdmins').split(',').map((x) => x.trim()) : undefined,
+      admins,
       seventeen_api_key: getV('setSeventeen'),
     },
     smtp: {
@@ -681,28 +763,33 @@ $('saveSettingsBtn').addEventListener('click', async () => {
     },
     sellers: shopConfig.sellers,
     discounts: shopConfig.discounts,
+    shipping: {
+      free_thresholds: shopConfig.shipping.free_thresholds,
+      methods: shopConfig.shipping.methods,
+      size_class: getV('scDim')
+        ? { max_dim_mm: +getV('scDim'), max_grams: +getV('scGrams') }
+        : (shopConfig.shipping.size_class || undefined),
+    },
   };
-  if (getV('scDim')) body.shipping = {
-    free_thresholds: shopConfig.shipping.free_thresholds,
-    methods: shopConfig.shipping.methods,
-    size_class: { max_dim_mm: +getV('scDim'), max_grams: +getV('scGrams') },
-  };
-  const r = await fetch(`${API}/api/admin/config`, {
+  const r = await areq(`${API}/api/admin/config`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
   });
   const j = await r.json();
   $('setSaveNote').textContent = r.ok ? '✔ saved & live' : `⚠ ${j.detail || 'failed'}`;
   if (r.ok) setTimeout(() => $('setSaveNote').textContent = '', 3000);
-});
+  return r.ok;
+}
+
+$('saveSettingsBtn').addEventListener('click', saveSettings);
 
 $('testEmailBtn').addEventListener('click', async () => {
-  // save first so the SMTP fields currently on screen are what gets tested
-  $('saveSettingsBtn').click();
-  await new Promise(res => setTimeout(res, 800));
+  // save first and actually await it — no race between save and send
+  const ok = await saveSettings();
   const note = $('testEmailNote');
+  if (!ok) { note.textContent = '⚠ fix the settings save first'; return; }
   note.textContent = 'Sending…';
   try {
-    const r = await fetch(`${API}/api/admin/test-email`, { method: 'POST', headers: headers() });
+    const r = await areq(`${API}/api/admin/test-email`, { method: 'POST', headers: headers() });
     const j = await r.json();
     note.textContent = r.ok ? `✔ sent to ${j.sent_to} — check the inbox` : `⚠ ${j.detail}`;
   } catch (e) { note.textContent = '⚠ ' + e.message; }
@@ -711,17 +798,17 @@ $('testEmailBtn').addEventListener('click', async () => {
 function renderFilaments() {
   $('filamentRows').innerHTML = shopConfig.filaments.map((f, i) => `
     <div class="edit-row" style="grid-template-columns:60px 1fr 90px 90px 70px auto;grid-row-gap:.3rem">
-      <input type="color" class="swatch" data-f="color" data-i="${i}" value="${f.color}" title="base colour">
-      <input data-f="name" data-i="${i}" value="${f.name}">
-      <input type="number" step="0.5" data-f="price_per_kg" data-i="${i}" value="${f.price_per_kg}">
+      <input type="color" class="swatch" data-f="color" data-i="${i}" value="${esc(f.color)}" title="base colour">
+      <input data-f="name" data-i="${i}" value="${esc(f.name)}">
+      <input type="number" step="0.5" data-f="price_per_kg" data-i="${i}" value="${esc(f.price_per_kg)}">
       <label class="switch"><input type="checkbox" data-f="enabled" data-i="${i}" ${f.enabled ? 'checked' : ''}> live</label>
       <button class="btn btn-ghost" data-del="${i}">✕</button>
-      <span class="muted">${f.id}</span>
+      <span class="muted">${esc(f.id)}</span>
       <div style="grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr 70px;gap:.5rem">
-        <input data-f="colors_csv" data-i="${i}" value="${(f.colors || []).join(',')}" placeholder="multi-colour: #hex,#hex,… (blank = single)">
-        <input data-f="collection_price_per_kg" data-i="${i}" type="number" step="0.5" value="${f.collection_price_per_kg ?? ''}" placeholder="collection £/kg (blank = factor)">
-        <input data-f="seller" data-i="${i}" value="${f.seller || ''}" placeholder="seller (default MS Tools)">
-        <input data-f="finish" data-i="${i}" value="${f.finish || ''}" placeholder="finish: silk/matte/glow/plain">
+        <input data-f="colors_csv" data-i="${i}" value="${esc((f.colors || []).join(','))}" placeholder="multi-colour: #hex,#hex,… (blank = single)">
+        <input data-f="collection_price_per_kg" data-i="${i}" type="number" step="0.5" value="${esc(f.collection_price_per_kg ?? '')}" placeholder="collection £/kg (blank = factor)">
+        <input data-f="seller" data-i="${i}" value="${esc(f.seller || '')}" placeholder="seller (default MS Tools)">
+        <input data-f="finish" data-i="${i}" value="${esc(f.finish || '')}" placeholder="finish: silk/matte/glow/plain">
       </div>
     </div>`).join('');
   bindFilamentInputs();
@@ -756,7 +843,7 @@ $('addFilamentBtn').addEventListener('click', () => {
 });
 
 $('saveFilamentsBtn').addEventListener('click', async () => {
-  const r = await fetch(`${API}/api/admin/config`, {
+  const r = await areq(`${API}/api/admin/config`, {
     method: 'POST', headers: headers(),
     body: JSON.stringify({ filaments: shopConfig.filaments }),
   });
@@ -794,7 +881,7 @@ $('saveShipBtn').addEventListener('click', async () => {
     shipping: shopConfig.shipping,
     rates_effective: $('ratesEff').value.trim(),
   };
-  const r = await fetch(`${API}/api/admin/config`, {
+  const r = await areq(`${API}/api/admin/config`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
   });
   const j = await r.json();
@@ -807,7 +894,7 @@ let allTickets = [];
 
 async function loadTickets() {
   try {
-    allTickets = await (await fetch(`${API}/api/admin/tickets`, { headers: headers() })).json();
+    allTickets = await (await areq(`${API}/api/admin/tickets`, { headers: headers() })).json();
     renderTickets();
   } catch { /* not open yet */ }
 }
@@ -817,25 +904,26 @@ function renderTickets() {
   $('ticketCount').textContent = `${allTickets.length} ticket(s) · ${open.length} open`;
   $('ticketList').innerHTML = allTickets.map((t) => {
     const msgs = t.messages.map((m) =>
-      `<div style="margin:.3rem 0"><b style="color:${m.from === 'staff' ? '#3ecf6f' : '#ffa02b'}">${m.from === 'staff' ? 'You' : t.email.split('@')[0]}:</b> ${m.text}</div>`).join('');
+      `<div style="margin:.3rem 0"><b style="color:${m.from === 'staff' ? '#3ecf6f' : '#ffa02b'}">${m.from === 'staff' ? 'You' : esc(t.email.split('@')[0])}:</b> ${esc(m.text)}</div>`).join('');
     const photos = (t.photo_files || []).map((f) =>
-      `<a href="${API}/api/admin/ticket/${t.id}/photo/${encodeURIComponent(f)}?auth=${encodeURIComponent(auth.token)}" target="_blank" class="btn btn-ghost" style="padding:.2rem .6rem;margin:.2rem .3rem 0 0">📸 ${f}</a>`).join('');
+      `<a href="#" data-photo="${esc(t.id)}" data-name="${esc(f)}" target="_blank" class="btn btn-ghost" style="padding:.2rem .6rem;margin:.2rem .3rem 0 0">📸 ${esc(f)}</a>`).join('');
     return `
-    <div class="order-card" data-tid="${t.id}">
+    <div class="order-card" data-tid="${esc(t.id)}">
       <div class="order-head">
-        <strong>${t.id}</strong>
-        <span class="badge ${t.status}">${t.status}</span>
-        <span class="badge printing">${t.topic}</span>
-        ${t.ref ? `<span class="muted">order ${t.ref}</span>` : ''}
-        <span class="muted">${t.email}</span>
+        <strong>${esc(t.id)}</strong>
+        <span class="badge ${esc(t.status)}">${esc(t.status)}</span>
+        <span class="badge printing">${esc(t.topic)}</span>
+        ${t.ref ? `<span class="muted">order ${esc(t.ref)}</span>` : ''}
+        <span class="muted">${esc(t.email)}</span>
       </div>
       <div class="order-body">${msgs}${photos ? `<div style="margin-top:.4rem">${photos}</div>` : ''}</div>
       <div class="order-admin-row">
         <label style="flex:1">Reply
-          <input data-treply="${t.id}" placeholder="Reply to customer (emails them)…">
+          <input data-treply="${esc(t.id)}" placeholder="Reply to customer (emails them)…">
         </label>
-        <button class="btn btn-primary" data-tsend="${t.id}">Send</button>
-        ${t.status === 'open' ? `<button class="btn btn-ghost" data-tclose="${t.id}">Close</button>` : ''}
+        <button class="btn btn-primary" data-tsend="${esc(t.id)}">Send</button>
+        ${t.status === 'open' ? `<button class="btn btn-ghost" data-tclose="${esc(t.id)}">Close</button>` : ''}
+        <span class="muted" id="tnote-${esc(t.id)}"></span>
       </div>
     </div>`;
   }).join('') || '<p class="muted">No tickets yet — customers open them via the chat.</p>';
@@ -844,13 +932,31 @@ function renderTickets() {
     b.addEventListener('click', () => ticketAction(b.dataset.tsend, { message: document.querySelector(`[data-treply="${b.dataset.tsend}"]`).value })));
   $('ticketList').querySelectorAll('[data-tclose]').forEach((b) =>
     b.addEventListener('click', () => ticketAction(b.dataset.tclose, { message: 'Ticket closed.', close: true })));
+  // mint short-lived signed URLs for photo links (they can't send cookies)
+  $('ticketList').querySelectorAll('[data-photo]').forEach((a) =>
+    a.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const s = await areq(`${API}/api/admin/sign`, {
+        method: 'POST', headers: headers(),
+        body: JSON.stringify({ path: `ticket/${a.dataset.photo}/photo/${a.dataset.name}` }),
+      });
+      const j = await s.json().catch(() => ({}));
+      if (j.url) window.open(`${API}${j.url}`, '_blank');
+    }));
 }
 
 async function ticketAction(tid, body) {
-  const r = await fetch(`${API}/api/admin/ticket/${tid}/reply`, {
+  const note = $(`tnote-${tid}`);
+  const r = await areq(`${API}/api/admin/ticket/${tid}/reply`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
   });
-  if (!r.ok) alert((await r.json()).detail || 'Failed');
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    if (note) note.textContent = `⚠ ${j.detail || 'failed'}`;
+    else alert(j.detail || 'Failed');
+    return;
+  }
+  if (note) note.textContent = '✔ sent';
   await loadTickets();
 }
 
@@ -861,10 +967,10 @@ function renderPartners() {
   const ps = shopConfig.referral_partners || [];
   $('partnerRows').innerHTML = ps.map((p, i) => `
     <div class="edit-row" style="grid-template-columns:1fr 1fr 1fr 1fr auto">
-      <input data-p="name" data-i="${i}" value="${p.name}">
-      <input data-p="code" data-i="${i}" value="${p.code}" placeholder="CODE">
-      <input data-p="phone" data-i="${i}" value="${p.phone || ''}">
-      <input data-p="email" data-i="${i}" value="${p.email || ''}" placeholder="work email">
+      <input data-p="name" data-i="${i}" value="${esc(p.name)}">
+      <input data-p="code" data-i="${i}" value="${esc(p.code)}" placeholder="CODE">
+      <input data-p="phone" data-i="${i}" value="${esc(p.phone || '')}">
+      <input data-p="email" data-i="${i}" value="${esc(p.email || '')}" placeholder="work email">
       <button class="btn btn-ghost" data-pdel="${i}">✕</button>
     </div>`).join('') || '<p class="muted">No partners yet.</p>';
   $('partnerRows').querySelectorAll('[data-p]').forEach((inp) =>
@@ -885,7 +991,7 @@ $('addPartnerBtn').addEventListener('click', () => {
 });
 
 $('savePartnersBtn').addEventListener('click', async () => {
-  const r = await fetch(`${API}/api/admin/config`, {
+  const r = await areq(`${API}/api/admin/config`, {
     method: 'POST', headers: headers(),
     body: JSON.stringify({ referral_partners: shopConfig.referral_partners }),
   });
@@ -895,8 +1001,19 @@ $('savePartnersBtn').addEventListener('click', async () => {
 });
 
 $('refreshBtn').addEventListener('click', loadOrders);
-$('filter').addEventListener('input', renderOrders);
-if (auth) openPanel();
+// filter: 250ms debounce — typing no longer re-renders (and wipes inputs) per keystroke
+let filterTimer = null;
+$('filter').addEventListener('input', () => {
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(renderOrders, 250);
+});
+// restore an existing cookie session on page load
+(async () => {
+  try {
+    const r = await areq(`${API}/api/admin/config`);
+    if (r.ok) openPanel();
+  } catch {}
+})();
 </script>
 </body>
 </html>

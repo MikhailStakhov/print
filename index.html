@@ -10,8 +10,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
 <script>window.__errs=[];window.addEventListener('error',function(e){window.__errs.push(e.message+' @'+e.lineno)});window.addEventListener('unhandledrejection',function(e){window.__errs.push(String(e.reason).slice(0,120))});</script><script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
-               "chatbot": "./chatbot.js" } }
+               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
 </script>
 </head>
 <body>
@@ -124,6 +123,7 @@
 
           <div class="panel hidden" id="tab-custom">
             <div id="customList"></div>
+            <p id="riskNote" class="muted hidden" style="color:var(--accent-2)">ℹ Some delivery options aren't currently available for this order.</p>
             <div id="gateBox" class="hidden">
               <h3>Verification required</h3>
               <p class="muted">Collection orders are for known customers. Verify you own your email —
@@ -133,6 +133,9 @@
               </label>
               <button class="btn btn-ghost" id="emailCodeBtn">📧 Email me a verification code</button>
               <span id="emailCodeNote" class="muted"></span>
+              <label style="margin-top:.6rem">Code from the email
+                <input type="text" id="gateEmailCode" inputmode="numeric" maxlength="6" placeholder="e.g. 482913">
+              </label>
               <p class="muted">— or —</p>
               <label>Access code (requested via chat)
                 <input type="text" id="gateCode" placeholder="e.g. AB12-CD34">
@@ -284,6 +287,6 @@
   <div class="chat-foot muted">Decision-tree help · open a ticket and we'll reply by email + here</div>
 </div>
 
-<script type="module" src="app.js?v=20261227c"></script>
+<script type="module" src="app.js?v=20261227d"></script>
 </body>
 </html>
