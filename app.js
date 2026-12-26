@@ -513,7 +513,7 @@ function updateCart() {
   $('sumTotal').textContent = t.total === null ? '—' : `£${t.total.toFixed(2)}`;
   $('cartPill').textContent = `CART £${(state.cart.length ? t.items : 0).toFixed(2)}`;
 
-  // rewards points: coming soon
+  // rewards points accrue 1/gram — redemption coming later
 
   // free-shipping banner — every seller group must qualify on its own subtotal
   const th = state.config.shipping.free_thresholds[t.size];
@@ -1197,7 +1197,7 @@ async function renderAccountView() {
     const me = await r.json();
     $('accName').textContent = me.name;
     $('accEmail').textContent = me.email;
-    $('accPoints').textContent = 'Coming soon';
+    $('accPoints').textContent = `${me.points_grams}g`;
     $('accOrders').innerHTML = me.orders.length
       ? me.orders.map((o) => `
         <div class="acc-order" data-ref="${o.reference}" data-email="${me.email}">
@@ -1226,7 +1226,7 @@ function updateUserPill() {
     fetch(`${API}/api/me`, { headers: authHeaders() })
       .then((r) => r.ok ? r.json() : null)
       .then((me) => {
-        if (me) $('rewardsPill').textContent = 'Rewards Points — coming soon';
+        if (me) $('rewardsPill').textContent = `${me.points_grams}g Rewards Points`;
       })
       .catch(() => {});
   } else {
