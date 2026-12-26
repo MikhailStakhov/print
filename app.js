@@ -225,7 +225,7 @@ async function handleFile(file) {
 const previews = new Map();
 function applyFinish(mat, finish) {
   mat.emissiveIntensity = 0;
-  mat.emissive = new THREE.Color(0x000000);
+  mat.emissive.set(0x000000);
   if (finish === 'silk') { mat.roughness = 0.25; mat.clearcoat = 0.6; mat.clearcoatRoughness = 0.3; }
   else if (finish === 'matte') { mat.roughness = 1.0; mat.clearcoat = 0; }
   else if (finish === 'glow') { mat.emissive.copy(mat.color); mat.emissiveIntensity = 0.55; mat.roughness = 0.7; }
@@ -245,10 +245,14 @@ function showPreview(container, geo, color) {
   container.classList.remove('empty');
   const finish = state.filament?.finish || 'plain';
   const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color || state.filament?.color || 0xff6a2b) });
-  if (finish === 'silk') { mat.roughness = 0.25; mat.clearcoat = 0.6; mat.clearcoatRoughness = 0.3; }
-  else if (finish === 'matte') { mat.roughness = 1.0; }
-  else if (finish === 'glow') { mat.emissive = new THREE.Color(color || 0x7cffb2); mat.emissiveIntensity = 0.55; mat.roughness = 0.7; }
-  else { mat.roughness = 0.55; mat.metalness = 0.1; }
+  applyFinish(mat, finish);
+  // multi-colour spools: gradient along the model height, like the real spool blend
+  const mc = state.filament?.colors;
+  if (Array.isArray(mc) && mc.length > 1) {
+    buildGradientVertices(geo, mc);
+    mat.vertexColors = true;
+    mat.color = new THREE.Color(0xffffff);
+  }
   const mesh = new THREE.Mesh(geo, mat);
   scene.add(mesh);
   // frame the whole model with margin, looking slightly down at it
@@ -275,7 +279,15 @@ function showPreview(container, geo, color) {
     setMesh(g, c) {
       mesh.geometry = g;
       applyFinish(mesh.material, state.filament?.finish);
-      mesh.material.color.set(c || state.filament?.color || 0xff6a2b);
+      const mc = state.filament?.colors;
+      if (Array.isArray(mc) && mc.length > 1) {
+        buildGradientVertices(mesh.geometry, mc);
+        mesh.material.vertexColors = true;
+        mesh.material.color.set(0xffffff);
+      } else {
+        mesh.material.vertexColors = false;
+        mesh.material.color.set(c || state.filament?.color || 0xff6a2b);
+      }
     },
     setColor(c, finish) {
       mesh.material.color.set(c);
@@ -346,7 +358,7 @@ function renderFilaments() {
       <input type="radio" name="filament" value="${f.id}" ${f.id === state.filament?.id ? 'checked' : ''} ${!fit.fits ? 'disabled' : ''}>
       <span class="dot" style="background:${swatchBg(f)}"></span>
       <span class="fil-name">${f.name}
-        ${Array.isArray(f.colors) && f.colors.length > 1 ? `<br><small class="partner-tag">🌈 multi-colour spool — ${f.note || 'colours blend as it prints'}</small>` : ''}
+        ${multi ? `<div class="mini-dots">${f.colors.map((c) => `<span class="mini-dot" style="background:${c}"></span>`).join('')}</div>` : ''}
         ${f.finish && f.finish !== 'plain' ? `<br><small class="partner-tag">✨ ${f.finish} finish</small>` : ''}
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
         ${printerNote}${tooBig}
@@ -365,6 +377,7 @@ function renderFilaments() {
       state.filament = state.config.filaments.find((f) => f.id === r.value);
       recolorPreview(state.filament.colors?.[0] || state.filament.color);
     }));
+
   // if the selected filament's printers can't fit the model, jump to the first that can
   const cur = state.filament;
   if (q && cur && !fitsSellerPrinters(cur.seller || mine, q.dims_mm).fits) {
