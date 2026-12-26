@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { matchIntent, allNodes } from './chatbot.js';
+import { matchIntent, allNodes } from './chatbot.js?v=20261227b';
 
 const API = window.API_BASE || 'https://api.mstools.me'; // backend on the Oracle VPS
 const $ = (id) => document.getElementById(id);
