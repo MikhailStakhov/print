@@ -710,13 +710,19 @@ $('testEmailBtn').addEventListener('click', async () => {
 
 function renderFilaments() {
   $('filamentRows').innerHTML = shopConfig.filaments.map((f, i) => `
-    <div class="edit-row">
-      <input type="color" class="swatch" data-f="color" data-i="${i}" value="${f.color}">
+    <div class="edit-row" style="grid-template-columns:60px 1fr 90px 90px 70px auto;grid-row-gap:.3rem">
+      <input type="color" class="swatch" data-f="color" data-i="${i}" value="${f.color}" title="base colour">
       <input data-f="name" data-i="${i}" value="${f.name}">
       <input type="number" step="0.5" data-f="price_per_kg" data-i="${i}" value="${f.price_per_kg}">
       <label class="switch"><input type="checkbox" data-f="enabled" data-i="${i}" ${f.enabled ? 'checked' : ''}> live</label>
       <button class="btn btn-ghost" data-del="${i}">✕</button>
       <span class="muted">${f.id}</span>
+      <div style="grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr 70px;gap:.5rem">
+        <input data-f="colors_csv" data-i="${i}" value="${(f.colors || []).join(',')}" placeholder="multi-colour: #hex,#hex,… (blank = single)">
+        <input data-f="collection_price_per_kg" data-i="${i}" type="number" step="0.5" value="${f.collection_price_per_kg ?? ''}" placeholder="collection £/kg (blank = factor)">
+        <input data-f="seller" data-i="${i}" value="${f.seller || ''}" placeholder="seller (default MS Tools)">
+        <input data-f="finish" data-i="${i}" value="${f.finish || ''}" placeholder="finish: silk/matte/glow/plain">
+      </div>
     </div>`).join('');
   bindFilamentInputs();
   $('filamentRows').querySelectorAll('[data-del]').forEach((b) =>

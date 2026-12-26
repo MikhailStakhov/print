@@ -223,6 +223,15 @@ async function handleFile(file) {
 
 /* ============ 3D previews ============ */
 const previews = new Map();
+function applyFinish(mat, finish) {
+  mat.emissiveIntensity = 0;
+  mat.emissive = new THREE.Color(0x000000);
+  if (finish === 'silk') { mat.roughness = 0.25; mat.clearcoat = 0.6; mat.clearcoatRoughness = 0.3; }
+  else if (finish === 'matte') { mat.roughness = 1.0; mat.clearcoat = 0; }
+  else if (finish === 'glow') { mat.emissive.copy(mat.color); mat.emissiveIntensity = 0.55; mat.roughness = 0.7; }
+  else { mat.roughness = 0.55; mat.metalness = 0.1; mat.clearcoat = 0; }
+}
+
 function showPreview(container, geo, color) {
   const existing = previews.get(container.id);
   if (existing) { existing.setMesh(geo, color); return; }
@@ -234,10 +243,13 @@ function showPreview(container, geo, color) {
   ren.setSize(w, h);
   container.appendChild(ren.domElement);
   container.classList.remove('empty');
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: new THREE.Color(color || state.filament?.color || 0xff6a2b),
-    roughness: 0.55, metalness: 0.1,
-  }));
+  const finish = state.filament?.finish || 'plain';
+  const mat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(color || state.filament?.color || 0xff6a2b) });
+  if (finish === 'silk') { mat.roughness = 0.25; mat.clearcoat = 0.6; mat.clearcoatRoughness = 0.3; }
+  else if (finish === 'matte') { mat.roughness = 1.0; }
+  else if (finish === 'glow') { mat.emissive = new THREE.Color(color || 0x7cffb2); mat.emissiveIntensity = 0.55; mat.roughness = 0.7; }
+  else { mat.roughness = 0.55; mat.metalness = 0.1; }
+  const mesh = new THREE.Mesh(geo, mat);
   scene.add(mesh);
   // frame the whole model with margin, looking slightly down at it
   const bb = new THREE.Box3().setFromObject(mesh);
@@ -262,14 +274,18 @@ function showPreview(container, geo, color) {
   previews.set(container.id, {
     setMesh(g, c) {
       mesh.geometry = g;
+      applyFinish(mesh.material, state.filament?.finish);
       mesh.material.color.set(c || state.filament?.color || 0xff6a2b);
     },
-    setColor(c) { mesh.material.color.set(c); },
+    setColor(c, finish) {
+      mesh.material.color.set(c);
+      applyFinish(mesh.material, finish);
+    },
   });
   container.querySelector('.preview-hint')?.remove();
 }
 function sizePreview(container) { if (state.geo) showPreview(container, state.geo); }
-function recolorPreview(color) { previews.forEach((p) => p.setColor(color)); }
+function recolorPreview(color) { previews.forEach((p) => p.setColor(color, state.filament?.finish)); }
 
 /* ============ filament step ============ */
 function swatchBg(f) {
@@ -331,6 +347,7 @@ function renderFilaments() {
       <span class="dot" style="background:${swatchBg(f)}"></span>
       <span class="fil-name">${f.name}
         ${Array.isArray(f.colors) && f.colors.length > 1 ? `<br><small class="partner-tag">🌈 multi-colour spool — ${f.note || 'colours blend as it prints'}</small>` : ''}
+        ${f.finish && f.finish !== 'plain' ? `<br><small class="partner-tag">✨ ${f.finish} finish</small>` : ''}
         ${partner ? `<br><small class="partner-tag">🏷 ${f.seller} — ${f.note || 'shipped from a different supplier'}</small>` : ''}
         ${printerNote}${tooBig}
       </span>
