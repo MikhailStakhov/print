@@ -46,7 +46,7 @@ export const TREES = {
       options: [
         { label: "What files do you accept?", text: "STL up to 80 MB. The mesh is checked automatically — non-watertight meshes still get an estimate but we confirm the real price before printing." },
         { label: "Do I need an account?", text: "No — you can order as a guest. But accounts (the User001 button) track your Rewards Points and list your orders." },
-        { label: "What are Rewards Points?", text: "1 point per gram printed. They build up automatically on every order — discounts and perks come later." },
+        { label: "text: "Rewards Points are coming soon — every order you place will count towards them. Accounts track your orders meanwhile."", text: "text: "Rewards Points are coming soon — every order you place will count towards them."" },
         { label: "Topics", next: "start" },
       ],
     },
